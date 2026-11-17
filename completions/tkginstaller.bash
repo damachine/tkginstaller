@@ -17,16 +17,11 @@ _tkginstaller() {
     return
   fi
 
-  case "${prev}" in
-    config | edit | c | e)
-      mapfile -t COMPREPLY < <(compgen -W "${config_packages}" -- "${cur}")
-      ;;
-    linux | nvidia | mesa | wine | proton | dxvk | vkd3d | \
-      linux-tkg | nvidia-all | mesa-git | wine-tkg | proton-tkg | updxvk | upvkd3d | \
-      l | n | m | w | p | d | v | g)
-      mapfile -t COMPREPLY < <(compgen -W "${config_commands}" -- "${cur}")
-      ;;
-  esac
+  if [[ "${prev}" =~ ^(config|edit|c|e)$ ]]; then
+    mapfile -t COMPREPLY < <(compgen -W "${config_packages}" -- "${cur}")
+  elif [[ "${prev}" =~ ^(linux|nvidia|mesa|wine|proton|dxvk|vkd3d|linux-tkg|nvidia-all|mesa-git|wine-tkg|proton-tkg|updxvk|upvkd3d|l|n|m|w|p|d|v|g)$ ]]; then
+    mapfile -t COMPREPLY < <(compgen -W "${config_commands}" -- "${cur}")
+  fi
 }
 
 complete -F _tkginstaller tkginstaller

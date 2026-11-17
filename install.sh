@@ -119,15 +119,15 @@ main() {
     return
   fi
 
-  case "$1" in
-    -u | --uninstall) _uninstall ;;
-    -h | --help) usage ;;
-    *)
-      msg_error "Unknown option: $1"
-      usage
-      return 2
-      ;;
-  esac
+  if [[ "$1" == -u || "$1" == --uninstall ]]; then
+    _uninstall
+  elif [[ "$1" == -h || "$1" == --help ]]; then
+    usage
+  else
+    msg_error "Unknown option: $1"
+    usage
+    return 2
+  fi
 }
 
 main "$@"

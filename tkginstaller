@@ -4,7 +4,7 @@
 # website: https://github.com/damachine/tkginstaller
 
 # TkG-Installer VERSION definition
-readonly pkgver="v0.60.7"
+readonly pkgver="v0.60.8"
 
 # Keep original CLI args for one-shot auto-restart recovery
 declare -ga _runargs=("$@")
@@ -72,29 +72,42 @@ declare -gA _pkglocalcfg=(
 
 # Normalize package argument to internal key
 __normalize_package() {
-  case "${1,,}" in
-    linux | linux-tkg | l) echo "linux" ;;
-    nvidia | nvidia-all | n) echo "nvidia" ;;
-    mesa | mesa-git | m) echo "mesa" ;;
-    wine | wine-tkg | w) echo "wine" ;;
-    proton | proton-tkg | p) echo "proton" ;;
-    dxvk | updxvk | d) echo "dxvk" ;;
-    vkd3d | upvkd3d | v) echo "vkd3d" ;;
-    *) echo "" ;;
-  esac
+  if [[ "${1,,}" =~ ^(linux|linux-tkg|l)$ ]]; then
+    echo "linux"
+  elif [[ "${1,,}" =~ ^(nvidia|nvidia-all|n)$ ]]; then
+    echo "nvidia"
+  elif [[ "${1,,}" =~ ^(mesa|mesa-git|m)$ ]]; then
+    echo "mesa"
+  elif [[ "${1,,}" =~ ^(wine|wine-tkg|w)$ ]]; then
+    echo "wine"
+  elif [[ "${1,,}" =~ ^(proton|proton-tkg|p)$ ]]; then
+    echo "proton"
+  elif [[ "${1,,}" =~ ^(dxvk|updxvk|d)$ ]]; then
+    echo "dxvk"
+  elif [[ "${1,,}" =~ ^(vkd3d|upvkd3d|v)$ ]]; then
+    echo "vkd3d"
+  else
+    echo ""
+  fi
 }
 
 # Shared install lookup for CLI commands and menu keys.
 __get_install_function() {
-  case "$1" in
-    linux-nvidia | ln | Linux++) printf '%s\n' __linux_nvidia_install ;;
-    linux | l | Linux) printf '%s\n' __linux_install ;;
-    nvidia | n | Nvidia) printf '%s\n' __nvidia_install ;;
-    mesa | m | Mesa) printf '%s\n' __mesa_install ;;
-    wine | w | Wine) printf '%s\n' __wine_install ;;
-    proton | p | Proton) printf '%s\n' __proton_install ;;
-    *) return 1 ;;
-  esac
+  if [[ "$1" == linux-nvidia || "$1" == ln || "$1" == Linux++ ]]; then
+    printf '%s\n' __linux_nvidia_install
+  elif [[ "$1" =~ ^(linux|l|Linux)$ ]]; then
+    printf '%s\n' __linux_install
+  elif [[ "$1" =~ ^(nvidia|n|Nvidia)$ ]]; then
+    printf '%s\n' __nvidia_install
+  elif [[ "$1" =~ ^(mesa|m|Mesa)$ ]]; then
+    printf '%s\n' __mesa_install
+  elif [[ "$1" =~ ^(wine|w|Wine)$ ]]; then
+    printf '%s\n' __wine_install
+  elif [[ "$1" =~ ^(proton|p|Proton)$ ]]; then
+    printf '%s\n' __proton_install
+  else
+    return 1
+  fi
 }
 
 # Check if argument is a config command
@@ -204,49 +217,28 @@ __msg() {
   # Map level
   local __color="" _prefix=""
 
-  case "${_msg_level}" in
-    prompt)
-      printf '%b' "${_msg}"
-      return 0
-      ;;
-    info_green)
-      __color="${light}"
-      _prefix=""
-      ;;
-    info_neon)
-      __color="${neon}"
-      _prefix=""
-      ;;
-    info_orange)
-      __color="${orange}"
-      _prefix=""
-      ;;
-    warning)
-      __color="${orange}"
-      _prefix="${uline_on}WARNING${uline_off}:${__color} "
-      ;;
-    error)
-      __color="${red}"
-      _prefix="${uline_on}ERROR${uline_off}:${__color} "
-      ;;
-    *)
-      __color="${reset}"
-      _prefix=""
-      ;;
-  esac
+  if [[ "${_msg_level}" == prompt ]]; then
+    printf '%b' "${_msg}"
+    return 0
+  elif [[ "${_msg_level}" == info_green ]]; then
+    __color="${light}"
+  elif [[ "${_msg_level}" == info_neon ]]; then
+    __color="${neon}"
+  elif [[ "${_msg_level}" == info_orange ]]; then
+    __color="${orange}"
+  elif [[ "${_msg_level}" == warning ]]; then
+    __color="${orange}"
+    _prefix="${uline_on}WARNING${uline_off}:${__color} "
+  elif [[ "${_msg_level}" == error ]]; then
+    __color="${red}"
+    _prefix="${uline_on}ERROR${uline_off}:${__color} "
+  else
+    __color="${reset}"
+  fi
 
   # Print message
   printf '%b\n' "${__color}${_prefix}${_msg}${reset}"
 }
-
-# Message functions
-msginfo() { __msg 'info_green' "$@"; }
-msgneon() { __msg 'info_neon' "$@"; }
-msgorange() { __msg 'info_orange' "$@"; }
-msgwarning() { __msg 'warning' "$@"; }
-msgerror() { __msg 'error' "$@"; }
-msgprompt() { __msg 'prompt' "$@"; }
-msgplain() { __msg 'plain' "$@"; }
 
 # Run one command with root privileges
 __run_as_root() {
@@ -257,32 +249,32 @@ __run_as_root() {
   elif command -v doas >/dev/null 2>&1; then
     doas "$@"
   else
-    msgerror "Root privileges required, but neither sudo nor doas is available.${break}"
+    __msg error "Root privileges required, but neither sudo nor doas is available.${break}"
     return 1
   fi
 }
 
 # Display package information
-msgpkg() {
+__msgpkg() {
   local _pkg_name="${1:-TkG package}"
   local _config_url="${2:-${_reposrc}}"
   local _config_url_extra="${3:-}"
 
-  msginfo "${break}${neon}${uline_on}INFO${uline_off}:${reset} ${light}Configuration Options for ${_pkg_name}${reset}${break}"
-  msgplain " A wide range of options are available!"
-  msgplain " TkG packages can be precisely tailored to your system.${reset}${break}"
-  msgplain " You will find detailed instructions at:${reset}"
-  msgplain " ${gray}${_config_url}${reset}"
-  [[ -n "${_config_url_extra}" ]] && msgplain " ${gray}${_config_url_extra}${reset}"
+  __msg info_green "${break}${neon}${uline_on}INFO${uline_off}:${reset} ${light}Configuration Options for ${_pkg_name}${reset}${break}"
+  __msg plain " A wide range of options are available!"
+  __msg plain " TkG packages can be precisely tailored to your system.${reset}${break}"
+  __msg plain " You will find detailed instructions at:${reset}"
+  __msg plain " ${gray}${_config_url}${reset}"
+  [[ -n "${_config_url_extra}" ]] && __msg plain " ${gray}${_config_url_extra}${reset}"
 }
 
 # Check for root
 if ((EUID == 0)); then
   __banner "${orange}"
-  msgwarning "You are running as root!${break}"
-  msgplain " Running this script as root is not recommended.${break}"
-  msgprompt "Do you really want to continue as root? [y/N]: "
-  trap 'echo;echo; msgplain "${red}Aborted by user.\n"; exit 1' INT
+  __msg warning "You are running as root!${break}"
+  __msg plain " Running this script as root is not recommended.${break}"
+  __msg prompt "Do you really want to continue as root? [y/N]: "
+  trap 'echo;echo; __msg plain "${red}Aborted by user.\n"; exit 1' INT
   read -r _user_answer
   trap - INT
   if [[ "${_user_answer}" =~ ^([yY]|[yY][eE][sS])$ ]]; then
@@ -290,12 +282,12 @@ if ((EUID == 0)); then
     :
   elif [[ "${_user_answer}" =~ ^([nN]|[nN][oO])$ ]]; then
     # Explicit no
-    msgplain "${break}${red}Aborted by user.${break}"
+    __msg plain "${break}${red}Aborted by user.${break}"
     exit 1
   else
     # Invalid input - treat as no (default)
-    msgplain "${break}${orange}Invalid input. Defaulting to 'No'.${break}"
-    msgplain "${red}Aborted.${break}"
+    __msg plain "${break}${orange}Invalid input. Defaulting to 'No'.${break}"
+    __msg plain "${red}Aborted.${break}"
     exit 1
   fi
 fi
@@ -364,7 +356,7 @@ __cd_safe() {
   local _target="$1"
   local _error_msg="${2:-Failed to enter directory: ${_target}}"
   cd "${_target}" || {
-    msgerror "${_error_msg}${break}"
+    __msg error "${_error_msg}${break}"
     return 1
   }
 }
@@ -398,24 +390,24 @@ __git_clone_retry() {
   while ((_attempt < _max_attempts)); do
     git clone "$@" && return 0
     _attempt=$((_attempt + 1))
-    msgwarning "Clone failed (attempt ${_attempt}/${_max_attempts}). Retrying..."
+    __msg warning "Clone failed (attempt ${_attempt}/${_max_attempts}). Retrying..."
   done
 
   # One-shot self-heal: clean cache and restart once with same args
   if [[ "${_TKG_AUTO_RESTARTED:-0}" != "1" ]]; then
-    msgwarning "Clone failed ${_max_attempts} times. Running 'tkginstaller clean' and restarting once..."
+    __msg warning "Clone failed ${_max_attempts} times. Running 'tkginstaller clean' and restarting once..."
     __clean_temp_dir || return 1
-    msginfo "Restarting installer once with previous arguments...${break}"
+    __msg info_green "Restarting installer once with previous arguments...${break}"
     exec env _TKG_AUTO_RESTARTED=1 "$0" "${_runargs[@]}"
   fi
 
-  msgerror "Clone failed again after automatic clean+restart.${break}"
+  __msg error "Clone failed again after automatic clean+restart.${break}"
   return 1
 }
 
 # Show the distro used for automatic build-method selection
 __show_detected_distro() {
-  msgplain "${break} Detected distro: ${gray}${_distro_name}${reset}"
+  __msg plain "${break} Detected distro: ${gray}${_distro_name}${reset}"
 }
 
 # Dump assoc array as key=value for fzf preview
@@ -432,37 +424,32 @@ __prepare() {
   local _required_dep _dependency _missing_dep="" _install_cmd_dep
 
   # Set install command based on distro
-  case "${_distro_id,,}" in
-    arch | manjaro | endeavouros | cachyos)
-      _install_cmd_dep="pacman -S"
-      ;;
-    fedora)
-      _install_cmd_dep="dnf install"
-      ;;
-    opensuse* | suse*)
-      _install_cmd_dep="zypper install"
-      ;;
-    gentoo)
-      _install_cmd_dep="emerge"
-      ;;
-    debian | ubuntu | linuxmint | pop | elementary | mx | raspbian)
-      _install_cmd_dep="apt install"
-      ;;
-    *)
-      _install_cmd_dep="your-package-manager install"
-      ;;
-  esac
+  if [[ "${_distro_id,,}" =~ ^(arch|manjaro|endeavouros|cachyos)$ ]]; then
+    _install_cmd_dep="pacman -S"
+  elif [[ "${_distro_id,,}" == fedora ]]; then
+    _install_cmd_dep="dnf install"
+  elif [[ "${_distro_id,,}" == opensuse* || "${_distro_id,,}" == suse* ]]; then
+    _install_cmd_dep="zypper install"
+  elif [[ "${_distro_id,,}" == gentoo ]]; then
+    _install_cmd_dep="emerge"
+  elif [[ "${_distro_id,,}" =~ ^(debian|ubuntu|linuxmint|pop|elementary|mx|raspbian)$ ]]; then
+    _install_cmd_dep="apt install"
+  else
+    _install_cmd_dep="your-package-manager install"
+  fi
 
   # Callers add fzf when opening a menu.
   for _required_dep in git curl "$@"; do
     if ! command -v "${_required_dep}" >/dev/null 2>&1; then
       _dependency=${_required_dep}
       if [ "${_distro_id,,}" = gentoo ]; then
-        case "${_required_dep}" in
-          git) _dependency=dev-vcs/git ;;
-          curl) _dependency=net-misc/curl ;;
-          fzf) _dependency=app-shells/fzf ;;
-        esac
+        if [[ "${_required_dep}" == git ]]; then
+          _dependency=dev-vcs/git
+        elif [[ "${_required_dep}" == curl ]]; then
+          _dependency=net-misc/curl
+        elif [[ "${_required_dep}" == fzf ]]; then
+          _dependency=app-shells/fzf
+        fi
       fi
       _missing_dep="${_missing_dep} ${_dependency}"
     fi
@@ -473,10 +460,10 @@ __prepare() {
       __clear_line 120 ""
     done
     __banner "${red}"
-    msgerror "Missing dependencies detected.${break}"
-    msgplain " Please install the following dependencies first:${break}"
+    __msg error "Missing dependencies detected.${break}"
+    __msg plain " Please install the following dependencies first:${break}"
 
-    msgplain "${_install_cmd_dep}${_missing_dep}${break}"
+    __msg plain "${_install_cmd_dep}${_missing_dep}${break}"
 
     exit 1
   fi
@@ -487,8 +474,8 @@ __prepare() {
       __clear_line 120 ""
     done
     __banner "${red}"
-    msgerror "Creating temporary directory failed: ${_tmpdir}${break}"
-    msgplain " Please check your permissions and try again.${break}"
+    __msg error "Creating temporary directory failed: ${_tmpdir}${break}"
+    __msg plain " Please check your permissions and try again.${break}"
     exit 1
   }
 }
@@ -502,21 +489,21 @@ __status() {
   local _seconds=$((_duration % 60))
 
   # Print status and duration
-  msgorange "${break}Action completed: $(date '+%Y-%m-%d %H:%M:%S')"
+  __msg info_orange "${break}Action completed: $(date '+%Y-%m-%d %H:%M:%S')"
   if [[ ${_status} -eq 0 ]]; then
     if [[ -n "${_package_name}" ]]; then
-      msginfo "Status: ${_package_name} successfully completed!"
+      __msg info_green "Status: ${_package_name} successfully completed!"
     else
-      msginfo "Status: Successfully completed!"
+      __msg info_green "Status: Successfully completed!"
     fi
   else
     if [[ -n "${_package_name}" ]]; then
-      msgerror "Failed process: ${_package_name} (Code: ${_status})"
+      __msg error "Failed process: ${_package_name} (Code: ${_status})"
     else
-      msgerror "Failed process (Code: ${_status})"
+      __msg error "Failed process (Code: ${_status})"
     fi
   fi
-  msgorange "Duration: ${_minutes} min ${_seconds} sec"
+  __msg info_orange "Duration: ${_minutes} min ${_seconds} sec"
 }
 
 # Trap for clean exit
@@ -532,14 +519,14 @@ __exit() {
     local _duration="${SECONDS:-0}"
     local _minutes=$((_duration / 60))
     local _seconds=$((_duration % 60))
-    msgorange "${break}Action completed: $(date '+%Y-%m-%d %H:%M:%S')"
-    msgerror "Failed process (Code: ${_exit_code})"
-    msgorange "Duration: ${_minutes} min ${_seconds} sec${break}"
+    __msg info_orange "${break}Action completed: $(date '+%Y-%m-%d %H:%M:%S')"
+    __msg error "Failed process (Code: ${_exit_code})"
+    __msg info_orange "Duration: ${_minutes} min ${_seconds} sec${break}"
 
-    msgplain "${red} Exiting due to errors. Please check the messages above for details.${break}"
+    __msg plain "${red} Exiting due to errors. Please check the messages above for details.${break}"
   elif [[ "${_suppress_exit_banner:-false}" != "true" ]]; then
     __banner
-    msgplain "${neon}Closed... Finish${break}"
+    __msg plain "${neon}Closed... Finish${break}"
   fi
 
   __clean
@@ -576,8 +563,8 @@ __clean() {
 # Clean temporary files and cache
 __clean_temp_dir() {
   __banner
-  msginfo "Cleaning all temporary files...${break}"
-  msgplain " Location:${reset}${gray} ${_tmpdir}${reset}${break}"
+  __msg info_green "Cleaning all temporary files...${break}"
+  __msg plain " Location:${reset}${gray} ${_tmpdir}${reset}${break}"
   local _cache_count=0
   local _cache_size_bytes=0
 
@@ -631,23 +618,23 @@ __clean_temp_dir() {
   fi
 
   if [[ ${#_immutable_files[@]} -gt 0 ]]; then
-    msgplain " ${neon}Keeping ${#_immutable_files[@]} immutable patch file(s) ${gray}(chattr +i — root-protected):${reset}"
+    __msg plain " ${neon}Keeping ${#_immutable_files[@]} immutable patch file(s) ${gray}(chattr +i — root-protected):${reset}"
     for _rel in "${_immutable_files[@]}"; do
-      msgplain "  ${gray}${_rel}${reset}"
+      __msg plain "  ${gray}${_rel}${reset}"
     done
-    msgplain "${orange}  These files are protected by the kernel${reset} ${gray}(revert: chattr -i file(s)).${reset}${break}"
+    __msg plain "${orange}  These files are protected by the kernel${reset} ${gray}(revert: chattr -i file(s)).${reset}${break}"
   fi
 
   local _cleanup_failed=false
   for _d in "${_cleanup_dirs[@]}"; do
-    msgplain " ${neon}Removing:${reset} ${gray}${_d}${reset}"
+    __msg plain " ${neon}Removing:${reset} ${gray}${_d}${reset}"
     if [[ "${_d}" == "${_tmpdir}" && ${#_immutable_files[@]} -gt 0 ]]; then
       # Protected patches intentionally survive the cache cleanup.
       if ! rm -rf -- "${_d}" 2>/dev/null; then
         continue
       fi
     elif ! rm -rf -- "${_d}"; then
-      msgwarning "Could not fully remove: ${_d}"
+      __msg warning "Could not fully remove: ${_d}"
       _cleanup_failed=true
     fi
   done
@@ -679,11 +666,11 @@ __clean_temp_dir() {
   fi
 
   if [[ "${_cleanup_failed}" == "true" ]]; then
-    msgwarning "Cleanup incomplete (${_removed} cached files removed, ${_cache_size_human} freed).${break}"
+    __msg warning "Cleanup incomplete (${_removed} cached files removed, ${_cache_size_human} freed).${break}"
   elif [[ "${_removed}" -eq 0 ]]; then
-    msgplain "${break}${neon}Cleanup complete ${gray}(nothing to remove, cache already clean)${reset}${break}"
+    __msg plain "${break}${neon}Cleanup complete ${gray}(nothing to remove, cache already clean)${reset}${break}"
   else
-    msgplain "${break}${neon}Cleanup complete ${gray}(${orange}${_removed}${reset} ${gray}cached files removed, ${orange}${_cache_size_human}${reset}${gray} freed)${reset}${break}"
+    __msg plain "${break}${neon}Cleanup complete ${gray}(${orange}${_removed}${reset} ${gray}cached files removed, ${orange}${_cache_size_human}${reset}${gray} freed)${reset}${break}"
   fi
 
   [ "${_cleanup_failed}" = false ]
@@ -754,13 +741,11 @@ __fzf_menu() {
     "${_start_options[@]}" \
     --disabled \
     <<<"${_menu_content}" || _status=$?
-  case ${_status} in
-    0 | 130) return 0 ;;
-    *)
-      printf 'Menu failed (fzf exit code: %s).\n' "${_status}" >&2
-      return "${_status}"
-      ;;
-  esac
+  if [[ "${_status}" == 0 || "${_status}" == 130 ]]; then
+    return 0
+  fi
+  printf 'Menu failed (fzf exit code: %s).\n' "${_status}" >&2
+  return "${_status}"
 }
 
 # =============================================================================
@@ -806,7 +791,7 @@ __install_package() {
 
   # Clone or update repository unless the caller already synchronized it
   if [[ "${_repo_action}" != "reuse" && -d "${_repo_dir}/.git" ]]; then
-    msginfo "${break}${neon}${uline_on}PROGRESS${uline_off}:${reset} ${light}Updating ${gray}${_package_name}${reset} ${light}(git pull)...${reset}${break}"
+    __msg info_green "${break}${neon}${uline_on}PROGRESS${uline_off}:${reset} ${light}Updating ${gray}${_package_name}${reset} ${light}(git pull)...${reset}${break}"
     __cd_safe "${_repo_dir}" || return 1
 
     local _current_origin=""
@@ -821,26 +806,26 @@ __install_package() {
     _normalized_repo="${_normalized_repo%/}"
 
     if [[ "${_normalized_origin}" != "${_normalized_repo}" || (-n "${_repo_branch}" && "${_current_branch}" != "${_repo_branch}") ]]; then
-      msginfo "${break}${neon}${uline_on}CACHE${uline_off}:${reset} ${light}Selected source changed, cleaning cached ${gray}${_package_name}${reset}${light} checkout...${reset}${break}"
+      __msg info_green "${break}${neon}${uline_on}CACHE${uline_off}:${reset} ${light}Selected source changed, cleaning cached ${gray}${_package_name}${reset}${light} checkout...${reset}${break}"
       __cd_safe "${_tmpdir}" || return 1
       rm -rf "${_repo_dir}"
       __git_clone_retry "${_repo_url}" "" 3 "${_repo_branch}" || {
-        msgerror "Cloning failed for: ${_package_name}${break}"
+        __msg error "Cloning failed for: ${_package_name}${break}"
         return 1
       }
       __cd_safe "${_tmpdir}" || return 1
     else
       if [[ -n "${_repo_branch}" ]]; then
         if ! git pull --ff-only --no-rebase origin "${_repo_branch}"; then
-          msgwarning "Fast-forward failed (diverged/force-pushed) — resetting to origin/${_repo_branch}..."
+          __msg warning "Fast-forward failed (diverged/force-pushed) — resetting to origin/${_repo_branch}..."
           if git fetch origin "${_repo_branch}" && git reset --hard "origin/${_repo_branch}"; then
-            msginfo "${break}${neon}${uline_on}PROGRESS${uline_off}:${reset} ${light}Reset to ${gray}origin/${_repo_branch}${reset} ${light}successful.${reset}${break}"
+            __msg info_green "${break}${neon}${uline_on}PROGRESS${uline_off}:${reset} ${light}Reset to ${gray}origin/${_repo_branch}${reset} ${light}successful.${reset}${break}"
           else
-            msginfo "${break}${neon}${uline_on}PROGRESS${uline_off}:${reset} ${light}Fetch+reset failed, trying fresh clone...${reset}${break}"
+            __msg info_green "${break}${neon}${uline_on}PROGRESS${uline_off}:${reset} ${light}Fetch+reset failed, trying fresh clone...${reset}${break}"
             __cd_safe "${_tmpdir}" || return 1
             rm -rf "${_repo_dir}"
             __git_clone_retry "${_repo_url}" "" 3 "${_repo_branch}" || {
-              msgerror "Cloning failed for: ${_package_name}${break}"
+              __msg error "Cloning failed for: ${_package_name}${break}"
               return 1
             }
           fi
@@ -848,15 +833,15 @@ __install_package() {
       elif ! git pull --ff-only --no-rebase; then
         local _default_branch
         _default_branch="$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|origin/||')"
-        msgwarning "Fast-forward failed (diverged/force-pushed) — resetting to origin/${_default_branch:-HEAD}..."
+        __msg warning "Fast-forward failed (diverged/force-pushed) — resetting to origin/${_default_branch:-HEAD}..."
         if git fetch origin && git reset --hard "origin/${_default_branch:-HEAD}"; then
-          msginfo "${break}${neon}${uline_on}PROGRESS${uline_off}:${reset} ${light}Reset to ${gray}origin/${_default_branch:-HEAD}${reset} ${light}successful.${reset}${break}"
+          __msg info_green "${break}${neon}${uline_on}PROGRESS${uline_off}:${reset} ${light}Reset to ${gray}origin/${_default_branch:-HEAD}${reset} ${light}successful.${reset}${break}"
         else
-          msginfo "${break}${neon}${uline_on}PROGRESS${uline_off}:${reset} ${light}Fetch+reset failed, trying fresh clone...${reset}${break}"
+          __msg info_green "${break}${neon}${uline_on}PROGRESS${uline_off}:${reset} ${light}Fetch+reset failed, trying fresh clone...${reset}${break}"
           __cd_safe "${_tmpdir}" || return 1
           rm -rf "${_repo_dir}"
           __git_clone_retry "${_repo_url}" || {
-            msgerror "Cloning failed for: ${_package_name}${break}"
+            __msg error "Cloning failed for: ${_package_name}${break}"
             return 1
           }
         fi
@@ -864,7 +849,7 @@ __install_package() {
       __cd_safe "${_tmpdir}" || return 1
     fi
   elif [[ "${_repo_action}" != "reuse" ]]; then
-    msginfo "${break}${neon}${uline_on}PROGRESS${uline_off}:${reset} ${light}Cloning ${gray}${_package_name}${reset} ${light}from Frogging-Family repository...${reset}${break}"
+    __msg info_green "${break}${neon}${uline_on}PROGRESS${uline_off}:${reset} ${light}Cloning ${gray}${_package_name}${reset} ${light}from Frogging-Family repository...${reset}${break}"
 
     # Handle existing directory without git metadata
     if [[ -d "${_repo_dir}" ]]; then
@@ -885,7 +870,7 @@ __install_package() {
         printf '          %b\n' "${light}immutable patch files detected — grafting .git...${reset}${break}"
         local _tmp_clone="${_repo_dir}.tkg_clone_$$"
         __git_clone_retry "${_repo_url}" "${_tmp_clone}" 3 "${_repo_branch}" || {
-          msgerror "Cloning failed for: ${_package_name}${break}"
+          __msg error "Cloning failed for: ${_package_name}${break}"
           rm -rf "${_tmp_clone}"
           return 1
         }
@@ -894,19 +879,19 @@ __install_package() {
         # Restore tracked files; git skips immutable ones
         git -C "${_repo_dir}" checkout -f HEAD 2>/dev/null || true
       else
-        msgwarning "Found directory '${_repo_dir}' without git metadata"
-        msgprompt "Remove and try fresh clone? [y/N]: "
+        __msg warning "Found directory '${_repo_dir}' without git metadata"
+        __msg prompt "Remove and try fresh clone? [y/N]: "
         __prompt_answer "n"
         [[ "${_user_answer,,}" =~ ^(y|yes)$ ]] && rm -rf "${_repo_dir}" || return 1
 
         __git_clone_retry "${_repo_url}" "" 3 "${_repo_branch}" || {
-          msgerror "Cloning failed for: ${_package_name}${break}"
+          __msg error "Cloning failed for: ${_package_name}${break}"
           return 1
         }
       fi
     else
       __git_clone_retry "${_repo_url}" "" 3 "${_repo_branch}" || {
-        msgerror "Cloning failed for: ${_package_name}${break}"
+        __msg error "Cloning failed for: ${_package_name}${break}"
         return 1
       }
     fi
@@ -925,7 +910,7 @@ __install_package() {
   fi
 
   # Build and install
-  msginfo "${break}${neon}${uline_on}PROGRESS${uline_off}:${reset} ${light}Building ${gray}${_package_name}${reset} ${light}for ${gray}${_distro_name}${reset}${orange}, this may take a while...${reset}${break}"
+  __msg info_green "${break}${neon}${uline_on}PROGRESS${uline_off}:${reset} ${light}Building ${gray}${_package_name}${reset} ${light}for ${gray}${_distro_name}${reset}${orange}, this may take a while...${reset}${break}"
   "$@"
   local _status=$?
 
@@ -945,26 +930,20 @@ __prompt_answer() {
 
 # Linux-TkG installation
 __linux_install() {
-  msgpkg "Linux-TkG" "${_reposrc}/linux-tkg/blob/master/customization.cfg"
+  __msgpkg "Linux-TkG" "${_reposrc}/linux-tkg/blob/master/customization.cfg"
 
   # Repository source selection
   local _linux_repo="${_pkgrepo[linux]}"
   local _linux_branch="master"
-  msginfo "${break}${neon}${uline_on}SOURCE${uline_off}:${reset} ${light}Which Linux-TkG repository do you want to use?${reset}${break}"
-  msgplain " ${neon}${uline_on}0${uline_off}${reset} │ Upstream       ${gray}${_reposrc}/linux-tkg${reset}"
-  msgplain " ${orange}1${reset} │ Staging fork   ${gray}https://github.com/damachine/linux-tkg${reset} ${orange}(branch: staging)${reset}${break}"
-  msgprompt "[${neon}${uline_on}0${uline_off}${reset}/${orange}1${reset}] (Enter = 0): "
+  __msg info_green "${break}${neon}${uline_on}SOURCE${uline_off}:${reset} ${light}Which Linux-TkG repository do you want to use?${reset}${break}"
+  __msg plain " ${neon}${uline_on}0${uline_off}${reset} │ Upstream       ${gray}${_reposrc}/linux-tkg${reset}"
+  __msg plain " ${orange}1${reset} │ Staging fork   ${gray}https://github.com/damachine/linux-tkg${reset} ${orange}(branch: staging)${reset}${break}"
+  __msg prompt "[${neon}${uline_on}0${uline_off}${reset}/${orange}1${reset}] (Enter = 0): "
   __prompt_answer 0
-  case "${_user_answer}" in
-    1)
-      _linux_repo="${_reposrc_damachine}"
-      _linux_branch="staging"
-      ;;
-    *)
-      _linux_repo="${_pkgrepo[linux]}"
-      _linux_branch="master"
-      ;;
-  esac
+  if [[ "${_user_answer}" == 1 ]]; then
+    _linux_repo="${_reposrc_damachine}"
+    _linux_branch="staging"
+  fi
 
   __show_detected_distro
   if [[ "${_is_arch_based}" == "true" ]]; then
@@ -978,8 +957,8 @@ __linux_install() {
 
   # Offer uninstall help for non-Arch
   if [[ "${_is_arch_based}" != "true" && ${_status} -eq 0 ]]; then
-    msginfo "${break}${neon}${uline_on}TIP${uline_off}:${reset}${light} Uninstalling custom kernels has to be done manually.${break}"
-    msgprompt "Show uninstall info now? [y/N]: "
+    __msg info_green "${break}${neon}${uline_on}TIP${uline_off}:${reset}${light} Uninstalling custom kernels has to be done manually.${break}"
+    __msg prompt "Show uninstall info now? [y/N]: "
     read -r _show_info
     [[ "${_show_info,,}" =~ ^(y|yes)$ ]] && { cd "${_tmpdir}/linux-tkg" && ./install.sh uninstall-help; }
   fi
@@ -989,7 +968,7 @@ __linux_install() {
 
 # Nvidia-all installation
 __nvidia_install() {
-  msgpkg "Nvidia-all" "${_reposrc}/nvidia-all/blob/master/customization.cfg"
+  __msgpkg "Nvidia-all" "${_reposrc}/nvidia-all/blob/master/customization.cfg"
 
   # Repository defaults
   local _nvidia_repo="${_pkgrepo[nvidia]}"
@@ -1012,10 +991,10 @@ __nvidia_install() {
 __linux_nvidia_install() {
   local _combined_epoch
   _combined_epoch=$(date +%s)
-  msgpkg "Linux-TkG + Nvidia-all" \
+  __msgpkg "Linux-TkG + Nvidia-all" \
     "${_reposrc_damachine%.git}/blob/staging/customization.cfg" \
     "${_reposrc}/nvidia-all/blob/master/customization.cfg"
-  msginfo "${break}${neon}${uline_on}COMBINED${uline_off}:${reset} ${light}Both packages will be ${gray}built first${reset}${light}, then installed together via ${gray}pacman -U${reset}${light}.${reset}"
+  __msg info_green "${break}${neon}${uline_on}COMBINED${uline_off}:${reset} ${light}Both packages will be ${gray}built first${reset}${light}, then installed together via ${gray}pacman -U${reset}${light}.${reset}"
 
   local _nvidia_repo="${_pkgrepo[nvidia]}"
   local _nvidia_branch="master"
@@ -1025,7 +1004,7 @@ __linux_nvidia_install() {
   __install_package "${_reposrc_damachine}" "linux-tkg" "" "staging" "sync-only"
   _status=$?
   if [[ ${_status} -ne 0 ]]; then
-    msgerror "Linux-TkG repository update failed.${break}"
+    __msg error "Linux-TkG repository update failed.${break}"
     return "${_status}"
   fi
 
@@ -1042,55 +1021,46 @@ __linux_nvidia_install() {
 
   # Resolve _nvidia_pkg from the config before prompting.
   if [[ -n "${_pf_nvidia}" ]]; then
-    case "${_pf_nvidia}" in
-      false) _pf_nvidia="" ;;
-      latest | "${_nvidia_versions[latest]}")
-        _pf_nvidia="${_nvidia_versions[latest]}"
-        _pf_nvidia_variant="latest"
-        ;;
-      vulkan | "${_nvidia_versions[vulkan]}")
-        _pf_nvidia="${_nvidia_versions[vulkan]}"
-        _pf_nvidia_variant="vulkan"
-        ;;
-      legacy | "${_nvidia_versions[legacy]}")
-        _pf_nvidia="${_nvidia_versions[legacy]}"
-        _pf_nvidia_variant="legacy"
-        ;;
-      *)
-        msgwarning "Ignoring invalid _nvidia_pkg value in config: ${_pf_nvidia}${break}"
-        _pf_nvidia=""
-        ;;
-    esac
+    if [[ "${_pf_nvidia}" == false ]]; then
+      _pf_nvidia=""
+    elif [[ "${_pf_nvidia}" == latest || "${_pf_nvidia}" == "${_nvidia_versions[latest]}" ]]; then
+      _pf_nvidia="${_nvidia_versions[latest]}"
+      _pf_nvidia_variant="latest"
+    elif [[ "${_pf_nvidia}" == vulkan || "${_pf_nvidia}" == "${_nvidia_versions[vulkan]}" ]]; then
+      _pf_nvidia="${_nvidia_versions[vulkan]}"
+      _pf_nvidia_variant="vulkan"
+    elif [[ "${_pf_nvidia}" == legacy || "${_pf_nvidia}" == "${_nvidia_versions[legacy]}" ]]; then
+      _pf_nvidia="${_nvidia_versions[legacy]}"
+      _pf_nvidia_variant="legacy"
+    else
+      __msg warning "Ignoring invalid _nvidia_pkg value in config: ${_pf_nvidia}${break}"
+      _pf_nvidia=""
+    fi
   fi
 
   if [[ -z "${_pf_nvidia}" ]]; then
-    msginfo "${break}${neon}${uline_on}NVIDIA OPEN MODULE${uline_off}:${reset} ${light}Which NVIDIA open driver version for the combined install?${reset}${break}"
-    msgplain " Supported kernels: ${gray}6.18  7.1  7.2  7.3${reset}  │  Requires Turing+ GPU (GTX 16+ or RTX 20xx or newer)${reset}${break}"
-    msgplain " ${neon}${uline_on}0${uline_off}${reset} │ ${_nvidia_versions[latest]}   ${gray}— default branch, selected${reset} ${neon}(default)${reset}"
-    msgplain " ${orange}1${reset} │ ${_nvidia_versions[vulkan]}   ${gray}— Vulkan developer beta${reset}"
-    msgplain " ${gray}2${reset} │ ${_nvidia_versions[legacy]}  ${gray}— legacy/LTS branch${reset}"
-    msgplain " ${red}9${reset} │ Cancel${break}"
-    msgprompt "[${neon}${uline_on}0${uline_off}${reset}/${orange}1${reset}/${gray}2${reset}/${red}9${reset}] (Enter = 0): "
+    __msg info_green "${break}${neon}${uline_on}NVIDIA OPEN MODULE${uline_off}:${reset} ${light}Which NVIDIA open driver version for the combined install?${reset}${break}"
+    __msg plain " Supported kernels: ${gray}6.18  7.1  7.2  7.3${reset}  │  Requires Turing+ GPU (GTX 16+ or RTX 20xx or newer)${reset}${break}"
+    __msg plain " ${neon}${uline_on}0${uline_off}${reset} │ ${_nvidia_versions[latest]}   ${gray}— default branch, selected${reset} ${neon}(default)${reset}"
+    __msg plain " ${orange}1${reset} │ ${_nvidia_versions[vulkan]}   ${gray}— Vulkan developer beta${reset}"
+    __msg plain " ${gray}2${reset} │ ${_nvidia_versions[legacy]}  ${gray}— legacy/LTS branch${reset}"
+    __msg plain " ${red}9${reset} │ Cancel${break}"
+    __msg prompt "[${neon}${uline_on}0${uline_off}${reset}/${orange}1${reset}/${gray}2${reset}/${red}9${reset}] (Enter = 0): "
     __prompt_answer 0
-    case "${_user_answer}" in
-      1)
-        _pf_nvidia="${_nvidia_versions[vulkan]}"
-        _pf_nvidia_variant="vulkan"
-        ;;
-      2)
-        _pf_nvidia="${_nvidia_versions[legacy]}"
-        _pf_nvidia_variant="legacy"
-        ;;
-      9)
-        msginfo "${break}${orange}Cancelled by user${reset}${break}"
-        __exit 1
-        ;;
-      *)
-        _pf_nvidia="${_nvidia_versions[latest]}"
-        _pf_nvidia_variant="latest"
-        ;;
-    esac
-    msgplain "${break} Selected: ${gray}${_pf_nvidia}${reset}"
+    if [[ "${_user_answer}" == 1 ]]; then
+      _pf_nvidia="${_nvidia_versions[vulkan]}"
+      _pf_nvidia_variant="vulkan"
+    elif [[ "${_user_answer}" == 2 ]]; then
+      _pf_nvidia="${_nvidia_versions[legacy]}"
+      _pf_nvidia_variant="legacy"
+    elif [[ "${_user_answer}" == 9 ]]; then
+      __msg info_green "${break}${orange}Cancelled by user${reset}${break}"
+      __exit 1
+    else
+      _pf_nvidia="${_nvidia_versions[latest]}"
+      _pf_nvidia_variant="latest"
+    fi
+    __msg plain "${break} Selected: ${gray}${_pf_nvidia}${reset}"
   fi
 
   # Map the resolved NVIDIA variant to the nvidia-all branch
@@ -1117,7 +1087,7 @@ __linux_nvidia_install() {
   local _linux_duration="${SECONDS}"
 
   if [[ ${_status} -ne 0 ]]; then
-    msgerror "Linux-TkG build failed — skipping Nvidia-all build.${break}"
+    __msg error "Linux-TkG build failed — skipping Nvidia-all build.${break}"
     __cleanup_combined_pkgdir "${_combined_pkgdir}"
     return "${_status}"
   fi
@@ -1175,7 +1145,7 @@ NVIDIA_CUSTOMIZATION_CFG
   local _nvidia_duration="${SECONDS}"
 
   if [[ ${_status} -ne 0 ]]; then
-    msgerror "Nvidia-all build failed — aborting combined install.${break}"
+    __msg error "Nvidia-all build failed — aborting combined install.${break}"
     __cleanup_combined_pkgdir "${_combined_pkgdir}"
     return "${_status}"
   fi
@@ -1187,22 +1157,22 @@ NVIDIA_CUSTOMIZATION_CFG
   )
 
   if [[ ${#_all_pkgs[@]} -eq 0 ]]; then
-    msgerror "No built packages found to install.${break}"
+    __msg error "No built packages found to install.${break}"
     __cleanup_combined_pkgdir "${_combined_pkgdir}"
     return 1
   fi
 
-  msginfo "${break}${neon}${uline_on}INSTALL${uline_off}:${reset} ${light}Installing ${gray}${#_all_pkgs[@]}${reset}${light} packages via ${gray}pacman -U${reset}${light}:${reset}"
+  __msg info_green "${break}${neon}${uline_on}INSTALL${uline_off}:${reset} ${light}Installing ${gray}${#_all_pkgs[@]}${reset}${light} packages via ${gray}pacman -U${reset}${light}:${reset}"
   for _pkg in "${_all_pkgs[@]}"; do
-    msgplain "  ${gray}$(basename "${_pkg}")${reset}"
+    __msg plain "  ${gray}$(basename "${_pkg}")${reset}"
   done
-  msgplain "${break}"
+  __msg plain "${break}"
 
   __run_as_root pacman -U "${_all_pkgs[@]}"
   _status=$?
 
   # remove built packages after every installation attempt
-  msgplain "${break}${neon}Cleaning up built packages...${reset}"
+  __msg plain "${break}${neon}Cleaning up built packages...${reset}"
   __cleanup_combined_pkgdir "${_combined_pkgdir}"
 
   # summary
@@ -1214,26 +1184,26 @@ NVIDIA_CUSTOMIZATION_CFG
   local _combined_min=$((_combined_total / 60))
   local _combined_sec=$((_combined_total % 60))
 
-  msgorange "${break}Action completed: $(date '+%Y-%m-%d %H:%M:%S')"
+  __msg info_orange "${break}Action completed: $(date '+%Y-%m-%d %H:%M:%S')"
   if [[ ${_status} -eq 0 ]]; then
-    msginfo "Status: Linux-TkG + Nvidia-all successfully completed!"
+    __msg info_green "Status: Linux-TkG + Nvidia-all successfully completed!"
   else
-    msgerror "Failed process: Linux-TkG + Nvidia-all (Code: ${_status})"
+    __msg error "Failed process: Linux-TkG + Nvidia-all (Code: ${_status})"
   fi
-  msgorange "Duration Linux-TkG build:  ${_lx_min} min ${_lx_sec} sec"
-  msgorange "Duration Nvidia-all build: ${_nv_min} min ${_nv_sec} sec"
-  msgorange "Combined Duration:         ${_combined_min} min ${_combined_sec} sec"
+  __msg info_orange "Duration Linux-TkG build:  ${_lx_min} min ${_lx_sec} sec"
+  __msg info_orange "Duration Nvidia-all build: ${_nv_min} min ${_nv_sec} sec"
+  __msg info_orange "Combined Duration:         ${_combined_min} min ${_combined_sec} sec"
   return "${_status}"
 }
 
 __mesa_install() {
-  msgpkg "mesa" "$(__get_config_url mesa)"
+  __msgpkg "mesa" "$(__get_config_url mesa)"
   __install_package "${_pkgrepo[mesa]}" mesa "" "" sync makepkg -Ccfsi
 }
 
 # Wine-TkG installation
 __wine_install() {
-  msgpkg "Wine-TkG" "${_reposrc}/wine-tkg-git/refs/heads/master/wine-tkg-git/customization.cfg"
+  __msgpkg "Wine-TkG" "${_reposrc}/wine-tkg-git/refs/heads/master/wine-tkg-git/customization.cfg"
 
   __show_detected_distro
   if [[ "${_is_arch_based}" == "true" ]]; then
@@ -1247,42 +1217,37 @@ __wine_install() {
 
 # DXVK-Tools pre-build for Proton-TkG
 __dxvk_tools_prepare() {
-  msginfo "${break}${neon}${uline_on}CHOICE${uline_off}:${reset} ${light}Which DXVK/vkd3d build option do you want?${reset}${break}"
-  msgplain " ${orange}${uline_on}0${uline_off}${reset} │ No (skip)       ${gray}Skip, continue with Proton-TkG${reset}"
-  msgplain " ${neon}1${reset} │ Yes (both)      ${light}Build DXVK + vkd3d-proton${reset}"
-  msgplain " ${orange}2${reset} │ Custom          ${gray}Choose individually${reset}"
-  msgplain " ${red}9${reset} │ Cancel${break}"
+  __msg info_green "${break}${neon}${uline_on}CHOICE${uline_off}:${reset} ${light}Which DXVK/vkd3d build option do you want?${reset}${break}"
+  __msg plain " ${orange}${uline_on}0${uline_off}${reset} │ No (skip)       ${gray}Skip, continue with Proton-TkG${reset}"
+  __msg plain " ${neon}1${reset} │ Yes (both)      ${light}Build DXVK + vkd3d-proton${reset}"
+  __msg plain " ${orange}2${reset} │ Custom          ${gray}Choose individually${reset}"
+  __msg plain " ${red}9${reset} │ Cancel${break}"
 
-  msginfo "${neon}${uline_on}NOTE${uline_off}:${reset} ${light}Proton-TkG downloads official DXVK by default.${reset}${break}"
-  msgplain " Set ${gray}_use_dxvk=\"prebuilt\"${reset} in ${gray}proton-tkg.cfg${reset} to use custom builds.${break}"
+  __msg info_green "${neon}${uline_on}NOTE${uline_off}:${reset} ${light}Proton-TkG downloads official DXVK by default.${reset}${break}"
+  __msg plain " Set ${gray}_use_dxvk=\"prebuilt\"${reset} in ${gray}proton-tkg.cfg${reset} to use custom builds.${break}"
 
-  msgprompt "[${orange}${uline_on}0${uline_off}${reset}/${neon}1${reset}/${orange}2${reset}/${red}9${reset}] (Enter = 0): "
+  __msg prompt "[${orange}${uline_on}0${uline_off}${reset}/${neon}1${reset}/${orange}2${reset}/${red}9${reset}] (Enter = 0): "
   __prompt_answer 0
 
   local _build_dxvk=false _build_vkd3d=false _built_something=false
 
-  case "${_user_answer}" in
-    9)
-      msginfo "${break}${orange}Cancelled${reset}${break}"
-      __exit 1
-      ;;
-    2)
-      msgprompt "${break}Build DXVK? [y/N]: "
-      __prompt_answer "n"
-      [[ "${_user_answer,,}" =~ ^(y|yes)$ ]] && _build_dxvk=true
-      msgprompt "Build vkd3d-proton? [y/N]: "
-      __prompt_answer "n"
-      [[ "${_user_answer,,}" =~ ^(y|yes)$ ]] && _build_vkd3d=true
-      ;;
-    1)
-      _build_dxvk=true
-      _build_vkd3d=true
-      ;;
-    *)
-      msginfo "${break}${orange}Skipping DXVK/vkd3d${reset}"
-      return 0
-      ;;
-  esac
+  if [[ "${_user_answer}" == 9 ]]; then
+    __msg info_green "${break}${orange}Cancelled${reset}${break}"
+    __exit 1
+  elif [[ "${_user_answer}" == 2 ]]; then
+    __msg prompt "${break}Build DXVK? [y/N]: "
+    __prompt_answer "n"
+    [[ "${_user_answer,,}" =~ ^(y|yes)$ ]] && _build_dxvk=true
+    __msg prompt "Build vkd3d-proton? [y/N]: "
+    __prompt_answer "n"
+    [[ "${_user_answer,,}" =~ ^(y|yes)$ ]] && _build_vkd3d=true
+  elif [[ "${_user_answer}" == 1 ]]; then
+    _build_dxvk=true
+    _build_vkd3d=true
+  else
+    __msg info_green "${break}${orange}Skipping DXVK/vkd3d${reset}"
+    return 0
+  fi
 
   # Nothing to build
   [[ "${_build_dxvk}" != "true" && "${_build_vkd3d}" != "true" ]] && return 0
@@ -1290,9 +1255,9 @@ __dxvk_tools_prepare() {
   # Clone/prepare dxvk-tools
   local _dxvk_dir="${_tmpdir}/dxvk-tools"
   if [[ ! -d "${_dxvk_dir}" ]]; then
-    msginfo "${break}${neon}${uline_on}PROGRESS${uline_off}:${reset} ${light}Cloning dxvk-tools...${reset}${break}"
+    __msg info_green "${break}${neon}${uline_on}PROGRESS${uline_off}:${reset} ${light}Cloning dxvk-tools...${reset}${break}"
     __git_clone_retry "${_pkgrepo[dxvk]}" "${_dxvk_dir}" || {
-      msgwarning "Clone failed, skipping dxvk-tools${break}"
+      __msg warning "Clone failed, skipping dxvk-tools${break}"
       return 0
     }
   fi
@@ -1301,26 +1266,26 @@ __dxvk_tools_prepare() {
 
   # Build selected components
   if [[ "${_build_dxvk}" == "true" ]]; then
-    msginfo "${neon}${uline_on}PROGRESS${uline_off}:${reset} ${light}Building DXVK...${reset}${break}"
+    __msg info_green "${neon}${uline_on}PROGRESS${uline_off}:${reset} ${light}Building DXVK...${reset}${break}"
     if ./updxvk build; then
       _built_something=true
     else
-      msgwarning "DXVK build failed${break}"
+      __msg warning "DXVK build failed${break}"
     fi
   fi
 
   if [[ "${_build_vkd3d}" == "true" ]]; then
-    msginfo "${neon}${uline_on}PROGRESS${uline_off}:${reset} ${light}Building vkd3d-proton...${reset}${break}"
+    __msg info_green "${neon}${uline_on}PROGRESS${uline_off}:${reset} ${light}Building vkd3d-proton...${reset}${break}"
     if ./upvkd3d-proton build; then
       _built_something=true
     else
-      msgwarning "vkd3d build failed${break}"
+      __msg warning "vkd3d build failed${break}"
     fi
   fi
 
   # Export if something was built
   if [[ "${_built_something}" == "true" ]]; then
-    msgprompt "${break}Export for Proton-TkG? [y/N]: "
+    __msg prompt "${break}Export for Proton-TkG? [y/N]: "
     __prompt_answer "n"
     [[ "${_user_answer,,}" =~ ^(y|yes)$ ]] && ./updxvk proton-tkg
   fi
@@ -1330,13 +1295,13 @@ __dxvk_tools_prepare() {
 
 # Proton-TkG installation
 __proton_install() {
-  msgpkg "Proton-TkG" "${_reposrc}/wine-tkg-git"
+  __msgpkg "Proton-TkG" "${_reposrc}/wine-tkg-git"
 
   # Synchronize once before optional DXVK/vkd3d preparation.
   __install_package "${_pkgrepo[proton]}" "Proton-TkG" "${_pkgdir[proton]}" "" "sync-only" || return
 
   # Optional DXVK/vkd3d preparation
-  __dxvk_tools_prepare || msgwarning "dxvk-tools skipped${break}"
+  __dxvk_tools_prepare || __msg warning "dxvk-tools skipped${break}"
 
   # Build Proton
   __install_package "${_pkgrepo[proton]}" "Proton-TkG" "${_pkgdir[proton]}" "" "reuse" ./proton-tkg.sh
@@ -1344,7 +1309,7 @@ __proton_install() {
 
   # Offer cleanup after successful build
   if [[ ${_status} -eq 0 ]]; then
-    msgprompt "Run './proton-tkg.sh clean'? [y/N]: "
+    __msg prompt "Run './proton-tkg.sh clean'? [y/N]: "
     read -r _user_answer
     if [[ "${_user_answer,,}" =~ ^(y|yes)$ ]]; then
       __install_package "${_pkgrepo[proton]}" "Proton-TkG" "${_pkgdir[proton]}" "" "reuse" ./proton-tkg.sh clean
@@ -1364,8 +1329,8 @@ __error_config() {
   local _msg="$1"
   __clear_screen
   __banner "${red}"
-  msgerror "${_msg}"
-  msgprompt "Press Enter to continue...${break}"
+  __msg error "${_msg}"
+  __msg prompt "Press Enter to continue...${break}"
   read -r _user_answer
   __clear_screen
 }
@@ -1518,9 +1483,9 @@ ${light}   Select a package to view its logs:"
     if [[ ! -d "${_selected_log_dir}" ]] ||
       [[ -z "$(ls -A "${_selected_log_dir}" 2>/dev/null)" ]]; then
       __banner "${orange}"
-      msgwarning "No log files found for ${_pkg_key}:${break}"
-      msgplain " ${gray}${_selected_log_dir}${reset}${break}"
-      msgprompt "Press Enter to continue..."
+      __msg warning "No log files found for ${_pkg_key}:${break}"
+      __msg plain " ${gray}${_selected_log_dir}${reset}${break}"
+      __msg prompt "Press Enter to continue..."
       read -r _user_answer
       __clear_screen
       continue
@@ -1613,9 +1578,9 @@ __menu_config() {
     # Ensure configuration directory exists
     if [[ ! -d "${_localcfg}" ]]; then
       __banner "${orange}"
-      msgwarning "Configuration directory not found.${break}"
-      msgplain " Creating directory:${reset}${gray} ${_localcfg}${reset}${break}"
-      msgprompt "Do you want to create the configuration directory? [y/N]: "
+      __msg warning "Configuration directory not found.${break}"
+      __msg plain " Creating directory:${reset}${gray} ${_localcfg}${reset}${break}"
+      __msg prompt "Do you want to create the configuration directory? [y/N]: "
 
       local _old_trap_int=""
       _old_trap_int=$(trap -p INT 2>/dev/null)
@@ -1625,36 +1590,33 @@ __menu_config() {
       __prompt_answer "n"
       if [[ -n "${_old_trap_int}" ]]; then eval "${_old_trap_int}"; else trap - INT; fi
       if [[ "${_prompt_aborted}" == true ]]; then
-        msgplain "${break}Aborted by user."
+        __msg plain "${break}Aborted by user."
         return 0
       fi
 
-      case "${_user_answer,,}" in
-        y | yes)
-          if ! mkdir -p "${_localcfg}" 2>/dev/null; then
-            __error_config "Creating configuration directory failed: ${_localcfg}${break} Please check the path and your permissions then try again.${break}"
-            return 1
-          fi
-          __clear_screen
-          __banner
-          msginfo "Configuration directory created:${reset}${gray} ${_localcfg}${reset}${break}"
-          msgplain " You can now manage your${reset}${gray} customization.cfg${reset} files.${break}"
-          msgprompt "Press Enter to continue...${break}"
-          read -r _user_answer
-          __clear_screen
-          continue
-          ;;
-        *)
-          __clear_screen
-          __banner "${orange}"
-          msgorange "Directory creation cancelled.${break}"
-          msgplain " No changes were made.${break}"
-          msgprompt "Press Enter to continue...${break}"
-          read -r _user_answer
-          __clear_screen
-          return 0
-          ;;
-      esac
+      if [[ "${_user_answer,,}" =~ ^(y|yes)$ ]]; then
+        if ! mkdir -p "${_localcfg}" 2>/dev/null; then
+          __error_config "Creating configuration directory failed: ${_localcfg}${break} Please check the path and your permissions then try again.${break}"
+          return 1
+        fi
+        __clear_screen
+        __banner
+        __msg info_green "Configuration directory created:${reset}${gray} ${_localcfg}${reset}${break}"
+        __msg plain " You can now manage your${reset}${gray} customization.cfg${reset} files.${break}"
+        __msg prompt "Press Enter to continue...${break}"
+        read -r _user_answer
+        __clear_screen
+        continue
+      else
+        __clear_screen
+        __banner "${orange}"
+        __msg info_orange "Directory creation cancelled.${break}"
+        __msg plain " No changes were made.${break}"
+        __msg prompt "Press Enter to continue...${break}"
+        read -r _user_answer
+        __clear_screen
+        return 0
+      fi
     fi
 
     # Build menu options dynamically
@@ -1816,12 +1778,12 @@ __check_config() {
   # Download upstream config
   local _tmp_upstream
   __make_temp_file _tmp_upstream "upstream-customization.cfg" || {
-    msgwarning "Could not create a temporary config file"
+    __msg warning "Could not create a temporary config file"
     return 1
   }
   curl -fsSL "${_upstream_url}" -o "${_tmp_upstream}" 2>/dev/null || {
     rm -f "${_tmp_upstream}"
-    msgwarning "Could not download upstream config for comparison"
+    __msg warning "Could not download upstream config for comparison"
     return 1
   }
 
@@ -1836,42 +1798,38 @@ __check_config() {
   local _accepted_var_urls=()
   local _deprecated_scope="upstream"
   local _can_check_deprecated=true
-  case "${_package_name}" in
-    linux | Linux-TkG)
-      _deprecated_scope="upstream or staging"
-      local _prepare_url="${_reposrc_raw}/linux-tkg/master/linux-tkg-config/prepare"
-      local _tmp_prepare
-      if __make_temp_file _tmp_prepare "linux-tkg-prepare" &&
-        curl -fsSL "${_prepare_url}" -o "${_tmp_prepare}" 2>/dev/null; then
-        # Extract officially deprecated vars (only for deprecated check)
-        local _officially_deprecated
-        _officially_deprecated=$(sed -n '/_deprecated_config_vars=($/,/^)$/p' "${_tmp_prepare}" | grep -oP '^\s*"_\K[^"]+' | sed 's/^/_/')
-        [[ -n "${_officially_deprecated}" ]] && _upstream_vars_for_deprecated+=$'\n'"${_officially_deprecated}"
+  if [[ "${_package_name}" == linux || "${_package_name}" == Linux-TkG ]]; then
+    _deprecated_scope="upstream or staging"
+    local _prepare_url="${_reposrc_raw}/linux-tkg/master/linux-tkg-config/prepare"
+    local _tmp_prepare
+    if __make_temp_file _tmp_prepare "linux-tkg-prepare" &&
+      curl -fsSL "${_prepare_url}" -o "${_tmp_prepare}" 2>/dev/null; then
+      # Extract officially deprecated vars (only for deprecated check)
+      local _officially_deprecated
+      _officially_deprecated=$(sed -n '/_deprecated_config_vars=($/,/^)$/p' "${_tmp_prepare}" | grep -oP '^\s*"_\K[^"]+' | sed 's/^/_/')
+      [[ -n "${_officially_deprecated}" ]] && _upstream_vars_for_deprecated+=$'\n'"${_officially_deprecated}"
 
-        # Add prepare vars to deprecated check only
-        local _prepare_vars
-        _prepare_vars=$(grep -oP '^#?\s*\K[_a-zA-Z][_a-zA-Z0-9]*(?==)' "${_tmp_prepare}" 2>/dev/null)
-        [[ -n "${_prepare_vars}" ]] && _upstream_vars_for_deprecated+=$'\n'"${_prepare_vars}"
-      fi
-      [[ -n "${_tmp_prepare:-}" ]] && rm -f "${_tmp_prepare}"
-      _accepted_var_urls=(
-        "https://raw.githubusercontent.com/damachine/linux-tkg/staging/customization.cfg"
-        "https://raw.githubusercontent.com/damachine/linux-tkg/staging/linux-tkg-config/prepare"
-      )
-      ;;
-    wine | Wine-TkG)
-      _extra_urls=(
-        "${_reposrc_raw}/wine-tkg-git/refs/heads/master/wine-tkg-git/wine-tkg-profiles/advanced-customization.cfg"
-        "${_reposrc_raw}/wine-tkg-git/refs/heads/master/wine-tkg-git/wine-tkg-profiles/sample-external-config.cfg"
-      )
-      ;;
-    proton | Proton-TkG)
-      _extra_urls=(
-        "${_reposrc_raw}/wine-tkg-git/refs/heads/master/proton-tkg/proton-tkg-profiles/advanced-customization.cfg"
-        "${_reposrc_raw}/wine-tkg-git/refs/heads/master/proton-tkg/proton-tkg-profiles/sample-external-config.cfg"
-      )
-      ;;
-  esac
+      # Add prepare vars to deprecated check only
+      local _prepare_vars
+      _prepare_vars=$(grep -oP '^#?\s*\K[_a-zA-Z][_a-zA-Z0-9]*(?==)' "${_tmp_prepare}" 2>/dev/null)
+      [[ -n "${_prepare_vars}" ]] && _upstream_vars_for_deprecated+=$'\n'"${_prepare_vars}"
+    fi
+    [[ -n "${_tmp_prepare:-}" ]] && rm -f "${_tmp_prepare}"
+    _accepted_var_urls=(
+      "https://raw.githubusercontent.com/damachine/linux-tkg/staging/customization.cfg"
+      "https://raw.githubusercontent.com/damachine/linux-tkg/staging/linux-tkg-config/prepare"
+    )
+  elif [[ "${_package_name}" == wine || "${_package_name}" == Wine-TkG ]]; then
+    _extra_urls=(
+      "${_reposrc_raw}/wine-tkg-git/refs/heads/master/wine-tkg-git/wine-tkg-profiles/advanced-customization.cfg"
+      "${_reposrc_raw}/wine-tkg-git/refs/heads/master/wine-tkg-git/wine-tkg-profiles/sample-external-config.cfg"
+    )
+  elif [[ "${_package_name}" == proton || "${_package_name}" == Proton-TkG ]]; then
+    _extra_urls=(
+      "${_reposrc_raw}/wine-tkg-git/refs/heads/master/proton-tkg/proton-tkg-profiles/advanced-customization.cfg"
+      "${_reposrc_raw}/wine-tkg-git/refs/heads/master/proton-tkg/proton-tkg-profiles/sample-external-config.cfg"
+    )
+  fi
 
   # Merge extra config vars
   for _url in "${_extra_urls[@]}"; do
@@ -1911,7 +1869,7 @@ __check_config() {
   if [[ "${_can_check_deprecated}" == "true" ]]; then
     _deprecated_vars=$(comm -23 <(echo "${_local_vars}") <(echo "${_upstream_vars_for_deprecated}") 2>/dev/null)
   else
-    msgwarning "Could not verify staging variables; skipping deprecated-variable check.${break}"
+    __msg warning "Could not verify staging variables; skipping deprecated-variable check.${break}"
   fi
 
   # Find new variables
@@ -1925,38 +1883,38 @@ __check_config() {
   # Display results if changes found
   if [[ "${_has_changes}" == "true" ]]; then
     __banner "${orange}"
-    msginfo "${neon}${uline_on}CONFIG CHECK${uline_off}:${reset} ${gray}${_config_file}${reset}${break}"
+    __msg info_green "${neon}${uline_on}CONFIG CHECK${uline_off}:${reset} ${gray}${_config_file}${reset}${break}"
 
     # Show deprecated variables
     if [[ -n "${_deprecated_vars}" ]]; then
-      msgwarning "Deprecated variables (not found in ${_deprecated_scope}):${break}"
+      __msg warning "Deprecated variables (not found in ${_deprecated_scope}):${break}"
       while IFS= read -r _var; do
-        [[ -n "${_var}" ]] && msgplain " ${red}✗${reset} ${gray}${_var}${reset}"
+        [[ -n "${_var}" ]] && __msg plain " ${red}✗${reset} ${gray}${_var}${reset}"
       done <<<"${_deprecated_vars}"
       echo
     fi
 
     # Show new variables
     if [[ -n "${_new_vars}" ]]; then
-      msgneon "New variables available upstream:${break}"
+      __msg info_neon "New variables available upstream:${break}"
       while IFS= read -r _var; do
-        [[ -n "${_var}" ]] && msgplain " ${neon}+${reset} ${gray}${_var}${reset}"
+        [[ -n "${_var}" ]] && __msg plain " ${neon}+${reset} ${gray}${_var}${reset}"
       done <<<"${_new_vars}"
       echo
     fi
 
-    msgplain "${light}${uline_on}NOTE:${uline_off} Review upstream config for details:${reset}"
-    msgplain " ${gray}${_upstream_url}${reset}"
+    __msg plain "${light}${uline_on}NOTE:${uline_off} Review upstream config for details:${reset}"
+    __msg plain " ${gray}${_upstream_url}${reset}"
 
     # Show extra config URLs
     for _url in "${_extra_urls[@]}"; do
-      msgplain " ${gray}${_url}${reset}"
+      __msg plain " ${gray}${_url}${reset}"
     done
     for _url in "${_accepted_var_urls[@]}"; do
-      msgplain " ${gray}${_url}${reset}"
+      __msg plain " ${gray}${_url}${reset}"
     done
     echo
-    msgprompt "Press Enter to continue..."
+    __msg prompt "Press Enter to continue..."
     read -r _user_answer
   fi
 
@@ -1978,10 +1936,10 @@ __handle_config() {
   else
     # File doesn't exist - offer download
     __banner "${orange}"
-    msgwarning "Configuration file does not exist.${break}"
-    msgplain " Local:  ${gray}${_config_path}${reset}"
-    msgplain " Remote: ${gray}${_config_url}${reset}${break}"
-    msgprompt "Download default configuration? [y/N]: "
+    __msg warning "Configuration file does not exist.${break}"
+    __msg plain " Local:  ${gray}${_config_path}${reset}"
+    __msg plain " Remote: ${gray}${_config_url}${reset}${break}"
+    __msg prompt "Download default configuration? [y/N]: "
     __prompt_answer "n"
 
     if [[ "${_user_answer,,}" =~ ^(y|yes)$ ]]; then
@@ -1998,8 +1956,8 @@ __handle_config() {
       fi
     else
       __clear_screen
-      msgorange "Download cancelled.${break}"
-      msgprompt "Press Enter..."
+      __msg info_orange "Download cancelled.${break}"
+      __msg prompt "Press Enter..."
       read -r _user_answer
       __clear_screen
       return 1
@@ -2015,14 +1973,11 @@ __handle_config() {
 __menu() {
   # Glow style detection
   if [[ -z "${_glow_style:-}" ]]; then
-    case "${COLORFGBG##*;}" in
-      7 | 9 | 10 | 11 | 12 | 13 | 14 | 15)
-        _glow_style="light"
-        ;;
-      *)
-        _glow_style="dark"
-        ;;
-    esac
+    if [[ "${COLORFGBG##*;}" =~ ^(7|9|1[0-5])$ ]]; then
+      _glow_style="light"
+    else
+      _glow_style="dark"
+    fi
   fi
 
   # Define menu options
@@ -2151,10 +2106,10 @@ __main_direct_mode() {
   # Reject extra arguments and unknown package/config combinations
   if (($# > 2)) || { (($# == 2)) && [[ -z "${_config_arg}" || -z "${_package}" ]]; }; then
     __banner "${orange}"
-    msgwarning "Invalid argument:${reset}${gray} ${_arg1:-} ${_arg2:-}${reset}${break}"
-    msgplain " The argument is either invalid or incomplete."
-    msgplain " All available arguments run:${break}"
-    msgplain "$0 help${break}"
+    __msg warning "Invalid argument:${reset}${gray} ${_arg1:-} ${_arg2:-}${reset}${break}"
+    __msg plain " The argument is either invalid or incomplete."
+    __msg plain " All available arguments run:${break}"
+    __msg plain "$0 help${break}"
     trap - INT TERM EXIT HUP WINCH
     __clean
     exit 1
@@ -2185,7 +2140,7 @@ __main_direct_mode() {
 
     # Exit messages
     __banner
-    msgplain "${mint}Closed... Finish${break}"
+    __msg plain "${mint}Closed... Finish${break}"
 
     # Clean exit
     __clean
@@ -2202,23 +2157,20 @@ __main_direct_mode() {
   fi
 
   # Handle special commands
-  case "${_arg1}" in
-    clean | --clean)
-      _suppress_exit_banner=true
-      __clean_temp_dir
-      exit $?
-      ;;
-    *)
-      __banner "${orange}"
-      msgwarning "Invalid argument:${reset}${gray} ${1:-} ${2:-}${reset}${break}"
-      msgplain " The argument is either invalid or incomplete."
-      msgplain " All available arguments run:${break}"
-      msgplain "$0 help${break}"
-      trap - INT TERM EXIT HUP WINCH
-      __clean
-      exit 1
-      ;;
-  esac
+  if [[ "${_arg1}" == clean || "${_arg1}" == --clean ]]; then
+    _suppress_exit_banner=true
+    __clean_temp_dir
+    exit $?
+  else
+    __banner "${orange}"
+    __msg warning "Invalid argument:${reset}${gray} ${1:-} ${2:-}${reset}${break}"
+    __msg plain " The argument is either invalid or incomplete."
+    __msg plain " All available arguments run:${break}"
+    __msg plain "$0 help${break}"
+    trap - INT TERM EXIT HUP WINCH
+    __clean
+    exit 1
+  fi
 }
 
 # Main function for interactive mode
@@ -2231,8 +2183,8 @@ __main_interactive_mode() {
   __menu || {
     local _menu_status=$?
     __banner "${red}"
-    msgerror "Failed to initialize fzf menu!"
-    msgplain " Exiting..."
+    __msg error "Failed to initialize fzf menu!"
+    __msg plain " Exiting..."
     __exit "${_menu_status}"
   }
 
@@ -2252,32 +2204,26 @@ __main_interactive_mode() {
   fi
 
   # Handle special menu options
-  case ${_user_choice} in
-    Config)
-      __menu_config || return $?
-      __clear_screen
-      exec "$0"
-      ;;
-    Logs)
-      __menu_logs || return $?
-      __clear_screen
-      exec "$0"
-      ;;
-    Help)
-      trap - INT TERM EXIT HUP WINCH
-      __help
-      __clean
-      exit 0
-      ;;
-    Clean)
-      _suppress_exit_banner=true
-      __clean_temp_dir
-      exit $?
-      ;;
-    Close)
-      exit 0
-      ;;
-  esac
+  if [[ "${_user_choice}" == Config ]]; then
+    __menu_config || return $?
+    __clear_screen
+    exec "$0"
+  elif [[ "${_user_choice}" == Logs ]]; then
+    __menu_logs || return $?
+    __clear_screen
+    exec "$0"
+  elif [[ "${_user_choice}" == Help ]]; then
+    trap - INT TERM EXIT HUP WINCH
+    __help
+    __clean
+    exit 0
+  elif [[ "${_user_choice}" == Clean ]]; then
+    _suppress_exit_banner=true
+    __clean_temp_dir
+    exit $?
+  elif [[ "${_user_choice}" == Close ]]; then
+    exit 0
+  fi
 }
 
 # Entry point
