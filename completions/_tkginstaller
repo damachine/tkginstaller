@@ -64,12 +64,11 @@ elif [[ "${state}" == argument ]]; then
       'm:alias for mesa'
       'w:alias for wine'
       'p:alias for proton'
-      'd:configuration alias for dxvk'
       'd:alias for dxvk'
       'v:alias for vkd3d'
     )
     _describe -t packages 'package' packages
-  elif [[ "${words[2]}" =~ ^(linux|nvidia|mesa|wine|proton|dxvk|vkd3d|linux-tkg|nvidia-all|mesa-git|wine-tkg|proton-tkg|updxvk|upvkd3d|l|n|m|w|p|d|v|g)$ ]]; then
+  elif [[ "${words[2]}" =~ ^(linux|nvidia|mesa|wine|proton|dxvk|vkd3d|linux-tkg|nvidia-all|mesa-git|wine-tkg|proton-tkg|updxvk|upvkd3d|l|n|m|w|p|d|v)$ ]]; then
     local -a actions=(
       'config:edit package configuration'
       'edit:edit package configuration'
