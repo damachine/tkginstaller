@@ -2,21 +2,18 @@
 
 ---
 
-**This option explicitly removes all temporary files and resets the installer to a clean state.**
+**This option removes cached build files and checkouts.**
 
-> **Note:** The cache directory is now preserved by default to allow `git pull` updates instead of fresh clones (as recommended by linux-tkg). Use `tkginstaller clean` only when you want to force a fresh clone.
+The installer normally reuses cached checkouts. Use `tkginstaller clean` to reclaim disk space or rebuild the cache.
 
 ---
 
 ### What it does:
 
-- **Removes Temporary Directory:** Deletes the entire `~/.tkginstaller` directory. This includes:
-  - Cloned Git repositories from previous builds (including `linux-src-git` kernel sources).
-  - Compiled packages and build artifacts.
-  - Any other temporary files created by the installer.
-- **Removes Lock File:** Deletes `/tmp/tkginstaller.lock` to prevent issues with restarting the installer.
-- **Resets the Installer:** After cleaning, the script automatically restarts itself, ensuring a fresh session.
-- **Displays a confirmation message:** You will see a message when cleaning is complete.
+- Cleans `~/.tkginstaller/.cache` and recognized makepkg scratch directories under `/tmp/makepkg`.
+- Cleans a configured external Linux-TkG worktree when it can verify its Git relationship to the configured source mirror. It removes an external mirror only when the matching worktree is its sole checkout.
+- Preserves immutable patch files and skips unsafe targets, including paths through symlinks and directories with mount points.
+- Reports the result and exits. A failed clone has its own retry path and leaves the existing cache available.
 
 ---
 
@@ -25,23 +22,12 @@
 - To free up disk space by removing old build files and kernel sources.
 - To resolve potential issues caused by a stale or corrupted cache.
 - To force a fresh clone of a repository (e.g., after major upstream changes).
-- If you encounter problems starting the installer due to leftover lock files.
-- **Not needed for regular updates** — the installer now uses `git pull` automatically.
 
 ---
 
 ### Usage
 
 - Select "Clean" from the main menu or use the corresponding command-line option.
-- All temporary files and caches will be removed automatically.
-- The installer will restart itself after cleaning.
-
----
-
-### Tips
-
-- Always use the "Clean" option before troubleshooting build or install issues.
-- If cleaning does not resolve your issue, check for permission problems or manually remove the cache and lock files.
 
 ---
 
