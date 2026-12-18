@@ -52,8 +52,8 @@ Before building Proton-TKG, you can optionally prepare custom DXVK and vkd3d-pro
   2. If yes → Clone dxvk-tools repository to `~/.tkginstaller/.cache/dxvk-tools`
   3. Ask: "Build DXVK?" → Runs `./updxvk build` if yes
   4. Ask: "Build vkd3d-proton?" → Runs `./upvkd3d-proton build` if yes
-  5. Ask: "Export for Proton-TKG?" → Runs `./updxvk proton-tkg` if yes (only if something was built)
-  6. Continue with Proton-TKG build using exported DLLs
+  5. After a successful DXVK build, choose whether to export its DLLs to Proton-TkG.
+  6. Set `_use_dxvk="prebuilt"` in `proton-tkg.cfg` to use the exported DLLs. Proton-TkG handles its own vkd3d-proton build.
 - **Config Files:**  
   Edit `updxvk.cfg` and `upvkd3d-proton.cfg` via Config menu or:
   - `tkginstaller config dxvk`
@@ -92,4 +92,4 @@ Before building Proton-TKG, you can optionally prepare custom DXVK and vkd3d-pro
 
 #### ***See full documentation at:***
 
-#### [Frogging-Family/proton-tkg](https://github.com/Frogging-Family/proton-tkg/blob/master/README.md)
+#### [Frogging-Family/proton-tkg](https://github.com/Frogging-Family/wine-tkg-git/blob/master/proton-tkg/README.md)

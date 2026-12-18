@@ -26,7 +26,7 @@ usage() {
 Usage: ./install.sh [OPTIONS]
 
 Options:
-  -u, --uninstall   Remove installed script
+  -u, --uninstall   Remove the script and shell completions
   -h, --help        Show this help
 
 Examples:
@@ -56,12 +56,27 @@ _resolve_source() {
   _resolved_source="$(mktemp)"
   _tmpfiles+=("${_resolved_source}")
   msg_info "Downloading ${_relative_path}"
-  curl -fsSL "${_source_base}/${_relative_path}" -o "${_resolved_source}"
+  curl --connect-timeout 10 --max-time 60 -fsSL "${_source_base}/${_relative_path}" -o "${_resolved_source}"
+}
+
+_check_targets() {
+  local _file _owner
+  for _file in "${_target}" "${_bash_completion_target}" "${_zsh_completion_target}"; do
+    if [[ -d "${_file}" && ! -L "${_file}" ]]; then
+      msg_error "Installation path is a directory: ${_file}"
+      return 1
+    fi
+    if command -v pacman >/dev/null 2>&1 && _owner=$(pacman -Qqo -- "${_file}" 2>/dev/null); then
+      msg_error "${_file} is managed by ${_owner}. Use pacman or your AUR helper."
+      return 1
+    fi
+  done
 }
 
 _install() {
   local _srcdir=""
   local _source_file _bash_completion_file _zsh_completion_file
+  _check_targets
 
   # Prefer repository files when this installer is run locally.
   if [[ -n "${BASH_SOURCE[0]:-}" && -f "${BASH_SOURCE[0]}" ]]; then
@@ -75,12 +90,22 @@ _install() {
   _resolve_source "${_srcdir}" "completions/_${_pkgname}"
   _zsh_completion_file="${_resolved_source}"
 
-  msg_info "Installing ${_pkgname} -> ${_target}"
-  install -Dm755 -- "${_source_file}" "${_target}"
+  local _file
+  for _file in "${_source_file}" "${_bash_completion_file}" "${_zsh_completion_file}"; do
+    if [[ ! -s "${_file}" ]]; then
+      msg_error "Empty installation source: ${_file}"
+      return 1
+    fi
+  done
+  bash -n "${_source_file}"
+  bash -n "${_bash_completion_file}"
+
   msg_info "Installing Bash completion -> ${_bash_completion_target}"
-  install -Dm644 -- "${_bash_completion_file}" "${_bash_completion_target}"
+  install -DTm644 -- "${_bash_completion_file}" "${_bash_completion_target}"
   msg_info "Installing Zsh completion -> ${_zsh_completion_target}"
-  install -Dm644 -- "${_zsh_completion_file}" "${_zsh_completion_target}"
+  install -DTm644 -- "${_zsh_completion_file}" "${_zsh_completion_target}"
+  msg_info "Installing ${_pkgname} -> ${_target}"
+  install -DTm755 -- "${_source_file}" "${_target}"
   msg_info "Done"
 }
 
@@ -88,6 +113,7 @@ _uninstall() {
   local -a _targets=("${_target}" "${_bash_completion_target}" "${_zsh_completion_target}")
   local _removed=false
   local _file
+  _check_targets
 
   for _file in "${_targets[@]}"; do
     if [[ -e "${_file}" || -L "${_file}" ]]; then

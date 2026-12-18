@@ -12,7 +12,7 @@ The installer normally reuses cached checkouts. Use `tkginstaller clean` to recl
 
 - Cleans `~/.tkginstaller/.cache` and recognized makepkg scratch directories under `/tmp/makepkg`.
 - Cleans a configured external Linux-TkG worktree when it can verify its Git relationship to the configured source mirror. It removes an external mirror only when the matching worktree is its sole checkout.
-- Preserves immutable patch files and skips unsafe targets, including paths through symlinks and directories with mount points.
+- Preserves local patch, revert, fragment and configuration files, including immutable patches and symlinks to user patches. It skips unsafe targets, including paths through symlinks and directories with mount points.
 - Reports the result and exits. A failed clone has its own retry path and leaves the existing cache available.
 
 ---

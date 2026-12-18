@@ -4,7 +4,7 @@
 # website: https://github.com/damachine/tkginstaller
 
 # TkG-Installer VERSION definition
-readonly pkgver="v0.61.1"
+readonly pkgver="v0.61.2"
 
 # Save the original working directory and arguments for the one-shot restart.
 readonly _start_dir="${PWD}"
@@ -32,7 +32,7 @@ _reposrc_raw_damachine=https://raw.githubusercontent.com/damachine/tkginstaller/
 # nvidia-open version map
 declare -gA _nvidia_versions=(
   [latest]="620.85.02"
-  [vulkan]="621.73.03"
+  [vulkan]="621.73.04"
   [legacy]="580.196.11"
 )
 
@@ -206,7 +206,7 @@ __msg() {
   local __color="" _prefix=""
 
   if [[ "${_msg_level}" == prompt ]]; then
-    printf '%b' "${_msg}"
+    printf '%s' "${_msg}"
     return 0
   elif [[ "${_msg_level}" == info_green ]]; then
     __color="${light}"
@@ -225,7 +225,7 @@ __msg() {
   fi
 
   # Print message
-  printf '%b\n' "${__color}${_prefix}${_msg}${reset}"
+  printf '%s\n' "${__color}${_prefix}${_msg}${reset}"
 }
 
 # Run one command with root privileges
@@ -297,7 +297,7 @@ ${neon}3) Config editing${reset}
    ${gray}tkginstaller [config|c|edit|e] [linux|l|nvidia|n|mesa|m|wine|w|proton|p|dxvk|d|vkd3d|v]${reset}
 
 ${neon}4) Clean temporary files${reset}
-   Remove all temporary files created during installations:
+   Remove cached checkouts and build files while keeping local patches and configs:
    ${gray}tkginstaller clean${reset}
 
 ${orange}Shortcuts:${reset} ${orange}l${reset}=linux, ${orange}n${reset}=nvidia, ${orange}ln${reset}=linux-nvidia, ${orange}m${reset}=mesa, ${orange}w${reset}=wine, ${orange}p${reset}=proton, ${orange}c${reset}=config, ${orange}e${reset}=edit
@@ -335,7 +335,9 @@ __die() {
     fi
   fi
 
-  __clean
+  local _cleanup_status=0
+  __clean || _cleanup_status=$?
+  ((_exit_code != 0)) || _exit_code=${_cleanup_status}
   exit "${_exit_code}"
 }
 
@@ -352,7 +354,7 @@ __cd_safe() {
 __make_temp_file() {
   local -n _target_ref="$1"
   local _name="$2"
-  local _dir="${3:-${_tmpdir}}"
+  local _dir="${3:-${TMPDIR:-/tmp}}"
 
   mkdir -p -- "${_dir}" || return 1
   _target_ref=$(mktemp -- "${_dir}/${_name}.XXXXXX") || return 1
@@ -404,7 +406,7 @@ __lock_cache() {
   [[ -n "${_cache_lock}" ]] && return 0
   local _cache_parent="${_tmpdir%/*}"
   __check_owned_path "${_tmpdir}" || return 1
-  mkdir -p -- "${_cache_parent}" && exec {_cache_lock}<"${_cache_parent}" || return 1
+  mkdir -p -- "${_tmpdir}" && exec {_cache_lock}<"${_cache_parent}" || return 1
   if ! flock -n "${_cache_lock}"; then
     exec {_cache_lock}<&-
     _cache_lock=""
@@ -440,9 +442,33 @@ __find_immutable_patches() {
   done < <(find "$1" -xdev -type f \( -name '*.myfrag' -o -name '*.mypatch' \) -print0 2>/dev/null)
 }
 
+# Keep local patches and configs, including symlinks used by upstream.
+__find_local_files() {
+  local _file _dir _name _attrs
+  while IFS= read -r -d '' _file; do
+    if [[ -z "${_file}" ]]; then
+      printf '\0'
+      return
+    fi
+    _dir=${_file%/*}
+    _name=${_file##*/}
+    if git -C "${_dir}" --literal-pathspecs ls-files --error-unmatch -- "${_name}" >/dev/null 2>&1 &&
+      git -C "${_dir}" --literal-pathspecs diff --quiet HEAD -- "${_name}"; then
+      _attrs=$(lsattr -d -- "${_file}" 2>/dev/null)
+      [[ "${_attrs%% *}" == *i* ]] || continue
+    fi
+    printf '%s\0' "${_file}"
+  done < <(find "$1" -xdev -name .git -prune -o \( -type f -o -type l \) \( \
+    -name '*.my*patch' -o -name '*.my*revert' -o -name '*.myfrag' -o \
+    -name '*.dxvkpatch' -o -name '*.dxvkrevert' -o -name '*.vkd3dpatch' -o -name '*.vkd3drevert' -o \
+    -name 'customization.cfg' -o -name 'customization.cfg.tkginstaller-backup.*' -o \
+    -name 'proton-tkg.cfg' -o -name 'updxvk.cfg' -o -name 'upvkd3d-proton.cfg' -o \
+    -path '*-userpatches/user.cfg' -o -type l -name '*-userpatches' \) -print0 && printf '\0')
+}
+
 # Synchronize a cached Git checkout or clone it if needed.
 __git_clone() {
-  local _repo_url="$1" _checkout="$2" _branch="${3:-}" _package_name="${4:-}"
+  local _repo_url="$1" _checkout="$2" _branch="$3" _package_name="$4" _restart_on_failure="${5:-true}"
   local _checkout_name="${_checkout#"${_tmpdir}/"}"
   [[ "${_checkout}" == "${_tmpdir}/"* && -n "${_checkout_name}" &&
     "${_checkout_name}" != */* && "${_checkout_name}" != . && "${_checkout_name}" != .. ]] || return 1
@@ -459,9 +485,8 @@ __git_clone() {
       __msg error "Git worktree is outside the cache checkout: ${_checkout}"
       return 1
     fi
-    __msg info_green "${break}${neon}${uline_on}PROGRESS${uline_off}:${reset} ${light}Updating ${gray}${_package_name}${reset} ${light}(git pull)...${reset}${break}"
-    local _origin _current_branch _repo="${_repo_url%.git}"
-    _origin=$(git -C "${_checkout}" remote get-url origin 2>/dev/null)
+    local _origin _current_branch _local_commit _repo="${_repo_url%.git}"
+    _origin=$(git -C "${_checkout}" config --get remote.origin.url)
     _current_branch=$(git -C "${_checkout}" branch --show-current 2>/dev/null)
     _origin="${_origin%/}"
     _origin="${_origin%.git}"
@@ -471,29 +496,38 @@ __git_clone() {
       __msg error "Unexpected Git origin in cache: ${_checkout} (${_origin})"
       return 1
     fi
-    if [[ "${_origin%/}" != "${_repo%/}" || (-n "${_branch}" && "${_current_branch}" != "${_branch}") ]]; then
+    _local_commit=$(git -C "${_checkout}" rev-list -n 1 HEAD --not --remotes=origin) || return 1
+    if [[ "${_origin%/}" != "${_repo%/}" || "${_current_branch}" != "${_branch}" ]]; then
+      if [[ -n "${_local_commit}" ]]; then
+        __msg error "Source change would discard local commits in: ${_checkout}"
+        return 1
+      fi
       __msg info_green "${neon}${uline_on}CACHE${uline_off}:${reset} ${light}Selected source changed, replacing cached ${gray}${_package_name}${reset}${light} checkout...${reset}${break}"
     else
-      local -a _remote_args=()
-      [[ -n "${_branch}" ]] && _remote_args=(origin "${_branch}")
-      git -C "${_checkout}" pull --ff-only --no-rebase "${_remote_args[@]}" && return 0
-
-      local _reset_branch="${_branch}"
-      if [[ -z "${_reset_branch}" ]]; then
-        _reset_branch=$(git -C "${_checkout}" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null)
-        _reset_branch="${_reset_branch#origin/}"
-        _remote_args=(origin)
+      local _head _fetched
+      __msg info_green "${break}${neon}${uline_on}PROGRESS${uline_off}:${reset} ${light}Updating ${gray}${_package_name}${reset}${light}...${reset}${break}"
+      # Use FETCH_HEAD so a failed update can be retried against the same branch.
+      if git -C "${_checkout}" fetch --refmap='' origin "refs/heads/${_branch}"; then
+        _head=$(git -C "${_checkout}" rev-parse HEAD) &&
+          _fetched=$(git -C "${_checkout}" rev-parse FETCH_HEAD) || return 1
+        if [[ -n "${_local_commit}" ]] && ! git -C "${_checkout}" merge-base --is-ancestor "${_head}" "${_fetched}"; then
+          __msg error "Update would discard local commits in: ${_checkout}"
+          return 1
+        fi
+        # Git's default checkout can overwrite ignored user patches.
+        if [[ "${_head}" == "${_fetched}" ]] ||
+          git -C "${_checkout}" checkout -q --no-overwrite-ignore -B "${_branch}" "${_fetched}"; then
+          git -C "${_checkout}" update-ref "refs/remotes/origin/${_branch}" "${_fetched}"
+          return
+        fi
+        __msg error "Could not update cached checkout: ${_checkout}"
+        return 1
       fi
-
-      local _reset_ref="origin/${_reset_branch:-HEAD}"
-      __msg warning "Fast-forward failed — trying to update to ${_reset_ref}..."
-      if git -C "${_checkout}" fetch "${_remote_args[@]}" &&
-        git -C "${_checkout}" read-tree -m -u HEAD "${_reset_ref}" &&
-        git -C "${_checkout}" reset --soft "${_reset_ref}"; then
-        __msg info_green "${break}${neon}${uline_on}PROGRESS${uline_off}:${reset} ${light}Reset to ${gray}${_reset_ref}${reset}${light} successful.${reset}${break}"
-        return 0
+      if [[ -n "${_local_commit}" ]]; then
+        __msg error "Could not verify local commits against the remote: ${_checkout}"
+        return 1
       fi
-      __msg info_green "${break}${neon}${uline_on}PROGRESS${uline_off}:${reset} ${light}Fetch+reset failed, trying fresh clone...${reset}${break}"
+      __msg warning "Fetch failed, trying a fresh clone..."
     fi
   elif [[ -n "${_package_name}" ]]; then
     __msg info_green "${break}${neon}${uline_on}PROGRESS${uline_off}:${reset} ${light}Cloning ${gray}${_package_name}${reset} ${light}from Frogging-Family repository...${reset}${break}"
@@ -511,26 +545,23 @@ __git_clone() {
   _pending_checkout="${_checkout}"
   _pending_clone=$(mktemp -d "${_checkout}.clone.XXXXXX") || return 1
   local _fresh="${_pending_clone}/checkout"
-  set -- "${_repo_url}" "${_fresh}"
-  [[ -n "${_branch}" ]] && set -- --branch "${_branch}" --single-branch "$@"
-
   local -r _max_attempts=3
   local _attempt=0
-  until git clone "$@"; do
+  until git clone --branch "${_branch}" --single-branch "${_repo_url}" "${_fresh}"; do
     ((_attempt += 1))
     __msg warning "Clone failed (attempt ${_attempt}/${_max_attempts})."
     ((_attempt < _max_attempts)) || break
   done
 
   if ((_attempt == _max_attempts)); then
-    if [[ "${_TKG_AUTO_RESTARTED:-0}" != 1 ]]; then
+    if [[ "${_restart_on_failure}" == true && "${_TKG_AUTO_RESTARTED:-0}" != 1 ]]; then
       __clean runtime || return 1
       __cd_safe "${_start_dir}" || return 1
       __msg info_green "Restarting installer once with previous arguments...${break}"
       exec {_cache_lock}<&-
-      exec env _TKG_AUTO_RESTARTED=1 "$0" "${_runargs[@]}"
+      exec env _TKG_AUTO_RESTARTED=1 "${BASH}" "$0" "${_runargs[@]}"
     fi
-    __msg error "Clone failed again after automatic restart: ${_repo_url}"
+    __msg error "Could not clone: ${_repo_url}"
     __clean_clone
     return 1
   fi
@@ -546,15 +577,13 @@ __git_clone() {
     {
       if [[ -d "${_checkout}/.git" ]]; then
         git -C "${_checkout}" fetch --no-tags "${_fresh}" HEAD &&
-          git -C "${_checkout}" read-tree -m -u HEAD FETCH_HEAD &&
-          git -C "${_checkout}" reset --soft FETCH_HEAD &&
+          git -C "${_checkout}" checkout -q --no-overwrite-ignore --detach FETCH_HEAD &&
           mv -T -- "${_checkout}/.git" "${_pending_clone}/previous.git"
       else
         local -a _git=(git --git-dir="${_fresh}/.git" --work-tree="${_checkout}")
-        local _empty_tree
-        _empty_tree=$("${_git[@]}" mktree </dev/null) &&
+        "${_git[@]}" symbolic-ref HEAD refs/heads/tkginstaller-recovery &&
           "${_git[@]}" read-tree --empty &&
-          "${_git[@]}" read-tree -m -u "${_empty_tree}" HEAD
+          "${_git[@]}" checkout -q --no-overwrite-ignore "${_branch}"
       fi &&
         mv -T -- "${_fresh}/.git" "${_checkout}/.git"
     } || {
@@ -588,8 +617,7 @@ __prepare() {
     _install_cmd_dep="your-package-manager install"
   fi
 
-  # Callers add fzf when opening a menu.
-  for _required_dep in git curl "$@"; do
+  for _required_dep in "$@"; do
     if ! command -v "${_required_dep}" >/dev/null 2>&1; then
       _dependency=${_required_dep}
       if [ "${_distro_id,,}" = gentoo ]; then
@@ -613,15 +641,6 @@ __prepare() {
       " Please install the following dependencies first:${break}" \
       "${_install_cmd_dep}${_missing_dep}${break}"
   fi
-
-  # Preserve cache for git pull reuse
-  mkdir -p "${_tmpdir}" || {
-    for i in {1..7}; do
-      __clear_line
-    done
-    __die 1 "Creating temporary directory failed: ${_tmpdir}${break}" \
-      " Please check your permissions and try again.${break}"
-  }
 }
 
 # Display completion status
@@ -728,14 +747,15 @@ __clean() {
       _cleanup_candidates+=("${_build_dir}/src" "${_build_dir}/pkg")
     fi
   done
-  local _worktree _mirror _common_dir _entry _matched=false _shared=false _listed=false
+  local _worktree _mirror _mirror_lexical _common_dir _entry _matched=false _shared=false _listed=false
   _worktree=$(__kernel_cache_path "${_kwf}" linux-src-git)
   _mirror=$(__kernel_cache_path "${_ksf}" linux-kernel.git)
+  _mirror_lexical=$(realpath -ms -- "${_mirror}") || return 1
   local _keep_cache=false
   if [[ -d "${_worktree}" || -L "${_worktree}" || -d "${_mirror}" || -L "${_mirror}" ]]; then
     if __check_removal_path "${_worktree}" && __check_removal_path "${_mirror}"; then
       _worktree=$(realpath -ms -- "${_worktree}")
-      _mirror=$(realpath -ms -- "${_mirror}")
+      _mirror="${_mirror_lexical}"
       if [[ -d "${_mirror}" && "$(git -C "${_mirror}" rev-parse --is-bare-repository 2>/dev/null)" == true ]]; then
         while IFS= read -r -d '' _entry; do
           case "${_entry}" in
@@ -773,6 +793,8 @@ __clean() {
       fi
     else
       _cleanup_failed=true
+      # Removing the cache would also remove a mirror whose worktrees could not be checked.
+      [[ "${_mirror_lexical}" == "${_tmpdir}/"* ]] && _keep_cache=true
     fi
   fi
 
@@ -810,21 +832,27 @@ __clean() {
   done
 
   local _patch _path
-  local -a _immutable_files=() _exclude=()
+  local -a _local_files=() _exclude=()
   local -A _keep=()
   for _d in "${_cleanup_dirs[@]}"; do
     if ! __check_removal_path "${_d}"; then
       _cleanup_failed=true
       continue
     fi
-    mapfile -d '' -t _immutable_files < <(__find_immutable_patches "${_d}")
+    mapfile -d '' -t _local_files < <(__find_local_files "${_d}")
+    if ((${#_local_files[@]} == 0)) || [[ -n "${_local_files[-1]}" ]]; then
+      __msg warning "Could not check for local patches and configs in: ${_d}"
+      _cleanup_failed=true
+      continue
+    fi
+    unset '_local_files[-1]'
     __msg plain " ${neon}Removing:${reset} ${gray}${_d}${reset}"
-    if ((${#_immutable_files[@]})); then
-      __msg plain " ${neon}Keeping ${#_immutable_files[@]} immutable patch file(s) ${gray}(chattr +i — root-protected):${reset}"
+    if ((${#_local_files[@]})); then
+      __msg plain " ${neon}Keeping ${#_local_files[@]} local patch or config file(s):${reset}"
       _keep=()
       _exclude=()
       # Keep the patches and the directories that contain them.
-      for _patch in "${_immutable_files[@]}"; do
+      for _patch in "${_local_files[@]}"; do
         __msg plain "  ${gray}${_patch#"${_d}/"}${reset}"
         _path=${_patch}
         while [[ -z "${_keep[${_path}]:-}" ]]; do
@@ -956,11 +984,11 @@ __fzf_menu() {
 # =============================================================================
 
 __build_linux() {
-  chmod +x install.sh && ./install.sh install
+  bash install.sh install
 }
 
 __build_wine() {
-  chmod +x non-makepkg-build.sh && ./non-makepkg-build.sh
+  bash non-makepkg-build.sh
 }
 
 __build_combined_linux() {
@@ -970,10 +998,15 @@ __build_combined_linux() {
 
 __build_combined_nvidia() {
   if grep -qxF '# nvidia-all preset config — generated by tkginstaller (linux-nvidia combined install)' customization.cfg; then
+    local _backup
+    _backup=$(mktemp 'customization.cfg.tkginstaller-backup.XXXXXX') &&
+      cp -p -- customization.cfg "${_backup}" || return 1
     git restore --source=HEAD -- customization.cfg || return
+    __msg plain "Saved previous NVIDIA preset to ${_backup}."
   fi
-  rm -f options BIG_UGLY_FROGMINER &&
-    makepkg -s --noconfirm -- "PKGDEST=$1" "_EXT_CONFIG_PATH=$2"
+  rm -f BIG_UGLY_FROGMINER &&
+    makepkg -s --noconfirm -- "PKGDEST=$1" "_EXT_CONFIG_PATH=$2" "_driver_version=$3" "_driver_branch=$4" \
+      _open_source_modules=true _dkms=false _build_utils_package_only=true
 }
 
 # Generic package installation helper function
@@ -987,10 +1020,13 @@ __install_package() {
   local _repo_action="$5"
   shift 5
 
+  if [[ "${1:-}" == makepkg ]]; then
+    __prepare makepkg
+  fi
   __lock_cache && __cd_safe "${_tmpdir}" || return 1
 
-  local _repo_dir
-  _repo_dir=$(basename "${_repo_url}" .git)
+  local _repo_dir="${_repo_url##*/}"
+  _repo_dir="${_repo_dir%.git}"
 
   if [[ "${_repo_action}" != reuse ]]; then
     __git_clone "${_repo_url}" "${_tmpdir}/${_repo_dir}" "${_repo_branch}" "${_package_name}" || return 1
@@ -1021,7 +1057,6 @@ __install_package() {
   if [[ "${_tkg_skip_status:-}" != "1" ]]; then
     __status "${_status}" "${_package_name}"
   fi
-  _tkg_skip_status=""
   return "${_status}"
 }
 
@@ -1121,9 +1156,9 @@ __check_combined_packages() {
       [[ -n "${_depends[${_kernel_dep}]:-}" && -n "${_depends[${_utils_dep}]:-}" ]] || return 1
     elif [[ "${_archive}" == "${_linux_packages}/"* ]]; then
       _linux_versions["${_name}"]="${_version}"
-    elif [[ -n "${_provides[${_utils_dep}]:-}" ]]; then
+    else
       [[ "${_version%-*}" == "${_driver_version}" ]] || return 1
-      _utils_found=true
+      [[ -z "${_provides[${_utils_dep}]:-}" ]] || _utils_found=true
     fi
   done
   [[ -n "${_kernel}" && "${_linux_versions[${_kernel}]:-}" == "${_module_version}" &&
@@ -1137,6 +1172,7 @@ __linux_nvidia_install() {
     __msg error "The combined installation requires an Arch-based distribution."
     return 1
   fi
+  __prepare makepkg
   if ! command -v bsdtar >/dev/null 2>&1 || ! command -v pacman >/dev/null 2>&1; then
     __msg error "The combined installation requires bsdtar and pacman."
     return 1
@@ -1175,25 +1211,18 @@ __linux_nvidia_install() {
   done
 
   # Resolve the selected module version before prompting.
-  if [[ -n "${_pf_nvidia}" ]]; then
-    if [[ "${_pf_nvidia}" == false ]]; then
-      _pf_nvidia=""
-    elif [[ "${_pf_nvidia}" == latest || "${_pf_nvidia}" == "${_nvidia_versions[latest]}" ]]; then
-      _pf_nvidia="${_nvidia_versions[latest]}"
-      _pf_nvidia_variant="latest"
-    elif [[ "${_pf_nvidia}" == vulkan || "${_pf_nvidia}" == "${_nvidia_versions[vulkan]}" ]]; then
-      _pf_nvidia="${_nvidia_versions[vulkan]}"
-      _pf_nvidia_variant="vulkan"
-    elif [[ "${_pf_nvidia}" == legacy || "${_pf_nvidia}" == "${_nvidia_versions[legacy]}" ]]; then
-      _pf_nvidia="${_nvidia_versions[legacy]}"
-      _pf_nvidia_variant="legacy"
-    else
-      __msg warning "Ignoring invalid NVIDIA module version in config: ${_pf_nvidia}${break}"
-      _pf_nvidia=""
+  local _variant
+  for _variant in "${!_nvidia_versions[@]}"; do
+    if [[ "${_pf_nvidia}" == "${_variant}" || "${_pf_nvidia}" == "${_nvidia_versions[${_variant}]}" ]]; then
+      _pf_nvidia_variant="${_variant}"
+      break
     fi
-  fi
+  done
 
-  if [[ -z "${_pf_nvidia}" ]]; then
+  if [[ -z "${_pf_nvidia_variant}" ]]; then
+    if [[ -n "${_pf_nvidia}" && "${_pf_nvidia}" != false ]]; then
+      __msg warning "Ignoring invalid NVIDIA module version in config: ${_pf_nvidia}${break}"
+    fi
     __msg info_green "${break}${neon}${uline_on}NVIDIA OPEN MODULE${uline_off}:${reset} ${light}Which NVIDIA open driver version for the combined install?${reset}${break}"
     __msg plain " See Linux-TkG staging for supported kernels. Requires Turing+ GPU (GTX 16+ or RTX 20xx or newer).${break}"
     __msg plain " ${neon}${uline_on}0${uline_off}${reset} │ ${_nvidia_versions[latest]}   ${gray}— default branch, selected${reset} ${neon}(default)${reset}"
@@ -1203,20 +1232,18 @@ __linux_nvidia_install() {
     __msg prompt "[${neon}${uline_on}0${uline_off}${reset}/${orange}1${reset}/${gray}2${reset}/${red}9${reset}] (Enter = 0): "
     __prompt_answer 0
     if [[ "${_user_answer}" == 1 ]]; then
-      _pf_nvidia="${_nvidia_versions[vulkan]}"
       _pf_nvidia_variant="vulkan"
     elif [[ "${_user_answer}" == 2 ]]; then
-      _pf_nvidia="${_nvidia_versions[legacy]}"
       _pf_nvidia_variant="legacy"
     elif [[ "${_user_answer}" == 9 ]]; then
       __msg info_green "${break}${orange}Cancelled by user${reset}${break}"
       __die 1 --quiet
     else
-      _pf_nvidia="${_nvidia_versions[latest]}"
       _pf_nvidia_variant="latest"
     fi
-    __msg plain "${break} Selected: ${gray}${_pf_nvidia}${reset}"
+    __msg plain "${break} Selected: ${gray}${_nvidia_versions[${_pf_nvidia_variant}]}${reset}"
   fi
+  _pf_nvidia="${_nvidia_versions[${_pf_nvidia_variant}]}"
 
   # Map the resolved NVIDIA variant to the nvidia-all branch
   local _driver_branch_val="regular"
@@ -1237,7 +1264,7 @@ __linux_nvidia_install() {
   local _linux_packages="${_combined_pkgdir}/linux" _nvidia_packages="${_combined_pkgdir}/nvidia"
   mkdir -- "${_linux_packages}" "${_nvidia_packages}" || return 1
 
-  _tkg_skip_status="1"
+  local _tkg_skip_status=1
   __install_package "${_reposrc_damachine}" "linux-tkg" "" "staging" "reuse" __build_combined_linux "${_linux_packages}" "${_linux_tkg_preset}" "${_pf_nvidia}"
   _status=$?
   local _linux_duration="${SECONDS}"
@@ -1296,9 +1323,9 @@ _user_patches_no_confirm="false"
 NVIDIA_CUSTOMIZATION_CFG
 
   # build only
-  _tkg_skip_status="1"
   # shellcheck disable=SC2218
-  __install_package "${_nvidia_repo}" "nvidia-all" "" "${_nvidia_branch}" reuse __build_combined_nvidia "${_nvidia_packages}" "${_preset_cfg}"
+  __install_package "${_nvidia_repo}" "nvidia-all" "" "${_nvidia_branch}" reuse \
+    __build_combined_nvidia "${_nvidia_packages}" "${_preset_cfg}" "${_pf_nvidia}" "${_driver_branch_val}"
   _status=$?
   local _nvidia_duration="${SECONDS}"
 
@@ -1352,7 +1379,7 @@ NVIDIA_CUSTOMIZATION_CFG
 
 __mesa_install() {
   __msgpkg "mesa" "${_reposrc_raw}/${_pkgconfig[mesa]}"
-  __install_package "${_pkgrepo[mesa]}" mesa "" "" sync makepkg -Ccfsi
+  __install_package "${_pkgrepo[mesa]}" mesa "" master sync makepkg -Ccfsi
 }
 
 # Wine-TkG installation
@@ -1366,7 +1393,7 @@ __wine_install() {
     set -- __build_wine
   fi
 
-  __install_package "${_pkgrepo[wine]}" "wine-tkg-git" "${_pkgdir[wine]}" "" sync "$@"
+  __install_package "${_pkgrepo[wine]}" "wine-tkg-git" "${_pkgdir[wine]}" master sync "$@"
 }
 
 # DXVK-Tools pre-build for Proton-TkG
@@ -1377,13 +1404,13 @@ __dxvk_tools_prepare() {
   __msg plain " ${orange}2${reset} │ Custom          ${gray}Choose individually${reset}"
   __msg plain " ${red}9${reset} │ Cancel${break}"
 
-  __msg info_green "${neon}${uline_on}NOTE${uline_off}:${reset} ${light}Proton-TkG downloads official DXVK by default.${reset}${break}"
+  __msg info_green "${neon}${uline_on}NOTE${uline_off}:${reset} ${light}Proton-TkG builds DXVK from Git by default.${reset}${break}"
   __msg plain " Set ${gray}_use_dxvk=\"prebuilt\"${reset} in ${gray}proton-tkg.cfg${reset} to use custom builds.${break}"
 
   __msg prompt "[${orange}${uline_on}0${uline_off}${reset}/${neon}1${reset}/${orange}2${reset}/${red}9${reset}] (Enter = 0): "
   __prompt_answer 0
 
-  local _build_dxvk=false _build_vkd3d=false _built_something=false
+  local _build_dxvk=false _build_vkd3d=false _dxvk_built=false
 
   if [[ "${_user_answer}" == 9 ]]; then
     __msg info_green "${break}${orange}Cancelled${reset}${break}"
@@ -1408,22 +1435,17 @@ __dxvk_tools_prepare() {
 
   # Clone/prepare dxvk-tools
   local _dxvk_dir="${_tmpdir}/dxvk-tools"
-  __check_removal_path "${_dxvk_dir}" || return 1
-  if [[ ! -d "${_dxvk_dir}" ]]; then
-    __msg info_green "${break}${neon}${uline_on}PROGRESS${uline_off}:${reset} ${light}Cloning dxvk-tools...${reset}${break}"
-    __git_clone "${_pkgrepo[dxvk]}" "${_dxvk_dir}" || {
-      __msg warning "Clone failed, skipping dxvk-tools${break}"
-      return 0
-    }
-  fi
-
-  __cd_safe "${_dxvk_dir}" || return 0
+  __git_clone "${_pkgrepo[dxvk]}" "${_dxvk_dir}" master dxvk-tools false &&
+    __cd_safe "${_dxvk_dir}" || return 1
+  local _build_start
+  __make_temp_file _build_start dxvk-build || return 1
 
   # Build selected components
   if [[ "${_build_dxvk}" == "true" ]]; then
     __msg info_green "${neon}${uline_on}PROGRESS${uline_off}:${reset} ${light}Building DXVK...${reset}${break}"
-    if ./updxvk build; then
-      _built_something=true
+    if ./updxvk build &&
+      [[ -n "$(find DXVKBUILD -name last-HEAD -type f -newer "${_build_start}" -print -quit)" ]]; then
+      _dxvk_built=true
     else
       __msg warning "DXVK build failed${break}"
     fi
@@ -1431,21 +1453,30 @@ __dxvk_tools_prepare() {
 
   if [[ "${_build_vkd3d}" == "true" ]]; then
     __msg info_green "${neon}${uline_on}PROGRESS${uline_off}:${reset} ${light}Building vkd3d-proton...${reset}${break}"
-    if ./upvkd3d-proton build; then
-      _built_something=true
-    else
+    if ! ./upvkd3d-proton build ||
+      [[ -z "$(find VKD3D_PROTONBUILD -name last-HEAD -type f -newer "${_build_start}" -print -quit)" ]]; then
       __msg warning "vkd3d build failed${break}"
     fi
   fi
 
-  # Export if something was built
-  if [[ "${_built_something}" == "true" ]]; then
-    __msg prompt "${break}Export for Proton-TkG? [y/N]: "
+  # Upstream accepts prebuilt DXVK. It builds its own vkd3d-proton.
+  if [[ "${_dxvk_built}" == "true" ]]; then
+    __msg prompt "${break}Export DXVK for Proton-TkG? [y/N]: "
     __prompt_answer "n"
-    [[ "${_user_answer,,}" =~ ^(y|yes)$ ]] && ./updxvk proton-tkg
+    if [[ "${_user_answer,,}" =~ ^(y|yes)$ ]] && ! (
+      _dest="${_tmpdir}/wine-tkg-git/${_pkgdir[proton]}/external-resources/dxvk"
+      __check_removal_path "${_dest}" || exit 1
+      # The upstream export stops wineserver for WINEPREFIX.
+      _export_prefix=$(mktemp -d) || exit 1
+      trap 'rmdir -- "${_export_prefix}"' EXIT
+      WINEPREFIX="${_export_prefix}" _proton_tkg_path="" ./updxvk proton-tkg &&
+        [[ -s "${_dest}/x32/dxgi.dll" && -s "${_dest}/x64/dxgi.dll" ]]
+    ); then
+      __msg warning "DXVK export failed${break}"
+    fi
   fi
 
-  __cd_safe "${_tmpdir}" || return 0
+  return 0
 }
 
 # Proton-TkG installation
@@ -1453,13 +1484,13 @@ __proton_install() {
   __msgpkg "Proton-TkG" "${_reposrc}/wine-tkg-git"
 
   # Synchronize once before optional DXVK/vkd3d preparation.
-  __install_package "${_pkgrepo[proton]}" "Proton-TkG" "${_pkgdir[proton]}" "" "sync-only" || return
+  __install_package "${_pkgrepo[proton]}" "Proton-TkG" "${_pkgdir[proton]}" master sync-only || return
 
   # Optional DXVK/vkd3d preparation
   __dxvk_tools_prepare || __msg warning "dxvk-tools skipped${break}"
 
   # Build Proton
-  __install_package "${_pkgrepo[proton]}" "Proton-TkG" "${_pkgdir[proton]}" "" "reuse" ./proton-tkg.sh
+  __install_package "${_pkgrepo[proton]}" "Proton-TkG" "${_pkgdir[proton]}" master reuse ./proton-tkg.sh
   local _status=$?
 
   # Offer cleanup after successful build
@@ -1467,7 +1498,7 @@ __proton_install() {
     __msg prompt "Run './proton-tkg.sh clean'? [y/N]: "
     read -r _user_answer
     if [[ "${_user_answer,,}" =~ ^(y|yes)$ ]]; then
-      __install_package "${_pkgrepo[proton]}" "Proton-TkG" "${_pkgdir[proton]}" "" "reuse" ./proton-tkg.sh clean
+      __install_package "${_pkgrepo[proton]}" "Proton-TkG" "${_pkgdir[proton]}" master reuse ./proton-tkg.sh clean
       _status=$?
     fi
   fi
@@ -1503,6 +1534,8 @@ __editor() {
   # Find fallback if $EDITOR not set or unavailable
   if [[ -z "${_editor_parts[0]:-}" ]] || ! command -v "${_editor_parts[0]}" >/dev/null 2>&1; then
     # Try common editors
+    local editor
+    _editor_parts=()
     for editor in nano micro vim vi; do
       if command -v "${editor}" >/dev/null 2>&1; then
         _editor_parts=("${editor}")
@@ -1512,7 +1545,7 @@ __editor() {
 
     # No editor found - show error
     if [[ -z "${_editor_parts[0]:-}" ]]; then
-      __error_config "No editor found!${break} Please set \${editor} environment variable or install one of:${break} ${gray}nano${reset}, ${gray}micro${reset}, ${gray}vim${reset}, or ${gray}vi${reset}${break}"
+      __error_config "No editor found!${break} Please set EDITOR or install one of:${break} ${gray}nano${reset}, ${gray}micro${reset}, ${gray}vim${reset}, or ${gray}vi${reset}${break}"
       return 1
     fi
   fi
@@ -1525,6 +1558,13 @@ __editor() {
 }
 
 # Preview the log files for the selected package.
+__log_files() {
+  local _pattern='*'
+  # Wine and Proton write their logs beside their entry scripts.
+  [[ "$1" == wine || "$1" == proton ]] && _pattern='*.log'
+  find "$2" -mindepth 1 -maxdepth 1 -type f -name "${_pattern}" -print0 2>/dev/null
+}
+
 __preview_log_package() {
   if [[ "$1" == return ]]; then
     printf '%s\n' "${light}Return to the main menu.${reset}"
@@ -1543,7 +1583,7 @@ __preview_log_package() {
     _dates+=("${_date}")
     ((${#_name} > _name_width)) && _name_width=${#_name}
     ((${#_size} > _size_width)) && _size_width=${#_size}
-  done < <(find "${_dir}" -mindepth 1 -maxdepth 1 -type f -print0 2>/dev/null | sort -z)
+  done < <(__log_files "$1" "${_dir}" | sort -z)
 
   if ((${#_names[@]} == 0)); then
     printf '%s\n' "${orange}No log files found.${reset}" "${gray}Expected: ${reset}${_dir}"
@@ -1564,9 +1604,15 @@ __preview_log_file() {
 
   if [[ "${_file_path}" == return ]]; then
     printf '%s\n' "${light}Return to package selection.${reset}"
+  elif [[ -f "${_file_path}" && -r "${_file_path}" ]]; then
+    if command -v bat >/dev/null 2>&1; then
+      head -c 65536 -- "${_file_path}" | bat --paging=never --style=plain --language=log \
+        --wrap character --terminal-width "${FZF_PREVIEW_COLUMNS:-80}" --color="${_output_color}"
+    else
+      head -c 65536 -- "${_file_path}"
+    fi
   elif [[ -f "${_file_path}" ]]; then
-    bat --style=plain --language=log --wrap character --terminal-width "${FZF_PREVIEW_COLUMNS:-80}" \
-      --color="${_output_color}" -- "${_file_path}" 2>/dev/null || cat -- "${_file_path}"
+    printf '%s\n' "${orange}File not readable:${reset} ${_file_path}"
   else
     printf '%s\n' "${orange}File not found:${reset} ${_file_path}"
   fi
@@ -1578,8 +1624,8 @@ __menu_logs() {
   local -A _log_subdirs=(
     [linux]=linux-tkg/logs
     [nvidia]=nvidia-all/logs
-    [wine]=wine-tkg-git/logs
-    [proton]=wine-tkg-git/logs
+    [wine]="wine-tkg-git/${_pkgdir[wine]}"
+    [proton]="wine-tkg-git/${_pkgdir[proton]}"
   )
   # package selection
   while true; do
@@ -1607,7 +1653,7 @@ __menu_logs() {
       _full_dir="${_full_dirs[$i]}"
       _cnt=0
       if [[ -d "${_full_dir}" ]]; then
-        _cnt=$(find "${_full_dir}" -mindepth 1 -maxdepth 1 -type f -printf . 2>/dev/null | wc -c)
+        _cnt=$(__log_files "${_key}" "${_full_dir}" | tr -cd '\0' | wc -c)
       fi
       if ((_cnt > 0)); then
         _status_str="${neon}${_cnt} log file(s)${reset}"
@@ -1619,8 +1665,7 @@ __menu_logs() {
     _pkg_menu+="return||⏪ ${neon}Return"
 
     local _header_logs="🐸 ${neon}${uline_on}TkG-Installer ─ Logs${uline_off}${reset}${break}${break}\
-${light}    Browse build and system logs stored in:${break}\
-${gray}    ${_tmpdir}/<package>/logs/${reset}${break}${break}\
+${light}    Browse build and system logs in each checkout.${reset}${break}${break}\
 ${light}   Select a package to view its logs:"
 
     local _footer_logs="  ${light}Use arrow keys ⌨️ or mouse 🖱️ to navigate${break}\
@@ -1629,7 +1674,7 @@ ${light}   Select a package to view its logs:"
 
     local _pkg_choice
     _pkg_choice=$(
-      export -f __preview_log_package
+      export -f __preview_log_package __log_files
       export _tmpdir light gray reset neon orange
       __fzf_menu "${_pkg_menu}" '__preview_log_package {1} {2}' "${_header_logs}" "${_footer_logs}" 'right:wrap:55%' '3..'
     ) || return $?
@@ -1644,7 +1689,7 @@ ${light}   Select a package to view its logs:"
     local _file_menu="" _logfile
     while IFS= read -r -d '' _logfile; do
       _file_menu+="${_logfile}|📄 ${neon}${_logfile##*/}${reset}"$'\n'
-    done < <(find "${_selected_log_dir}" -mindepth 1 -maxdepth 1 -type f -print0 2>/dev/null | sort -z)
+    done < <(__log_files "${_pkg_key}" "${_selected_log_dir}" | sort -z)
     if [[ -z "${_file_menu}" ]]; then
       __banner "${orange}"
       __msg warning "No log files found for ${_pkg_key}:${break}"
@@ -1712,7 +1757,7 @@ __preview_config() (
 
   local _remote_tmp=""
   if [[ -f "${_config_file_path}" && -n "${_remote_url}" ]]; then
-    _remote_tmp=$(mktemp "${_tmpdir}/${_key}-remote.XXXXXX.cfg") || return 1
+    _remote_tmp=$(mktemp) || return 1
     trap 'rm -f -- "${_remote_tmp}"' EXIT
   fi
 
@@ -1755,11 +1800,7 @@ __preview_config() (
 
 # Configuration file editor menu
 __menu_config() {
-  local _menu_options=('linux|🐧')
-  if [[ "${_is_arch_based}" == true ]]; then
-    _menu_options+=('nvidia|💻' 'mesa|🧩')
-  fi
-  _menu_options+=('wine|🍷' 'proton|🎮' 'dxvk|🎮' 'vkd3d|🎮')
+  local _menu_options=('linux|🐧' 'nvidia|💻' 'mesa|🧩' 'wine|🍷' 'proton|🎮' 'dxvk|🎮' 'vkd3d|🎮')
 
   # Row fields are package, upstream URL, local path and visible label.
   local _menu_content="" _option _key _label _cfg_name
@@ -1835,7 +1876,7 @@ ${light}   Select an option below:"
     _config_choice=$(
       # fzf runs the preview in a separate Bash process.
       export -f __preview_config
-      export _tmpdir _reposrc_raw_damachine _glow_style red light reset orange neon gray dark line
+      export _reposrc_raw_damachine _glow_style red light reset orange neon gray dark line
       __fzf_menu "${_menu_content}" '__preview_config {1} {2} {3..-2}' "${_header_text}" "${_footer_text}" 'right:wrap:75%' -1
     ) || return $?
 
@@ -1850,7 +1891,7 @@ ${light}   Select an option below:"
 
 # grep returns 1 for a file with no assignments.
 __config_vars() {
-  grep -oP '^#?\s*\K[_a-zA-Z][_a-zA-Z0-9]*(?==)' -- "$1" || [[ $? == 1 ]]
+  grep -oP '^\h*#?\h*(?:export\h+)?\K[_a-zA-Z][_a-zA-Z0-9]*(?=\+?=)' -- "$1" || [[ $? == 1 ]]
 }
 
 # Compare local config with upstream for drift
@@ -1865,9 +1906,8 @@ __check_config() {
     __msg warning "Could not create a temporary config file"
     return 1
   }
-  if ! curl -fsSL "${_upstream_url}" -o "${_tmp_upstream}" 2>/dev/null ||
-    [[ ! -s "${_tmp_upstream}" ]] ||
-    ! _upstream_vars=$(__config_vars "${_tmp_upstream}"); then
+  if ! curl --max-time 10 --connect-timeout 5 -fsSL "${_upstream_url}" -o "${_tmp_upstream}" 2>/dev/null ||
+    ! _upstream_vars=$(__config_vars "${_tmp_upstream}") || [[ -z "${_upstream_vars}" ]]; then
     rm -f -- "${_tmp_upstream}"
     __msg warning "Could not verify upstream config: ${_upstream_url}"
     return 1
@@ -1904,9 +1944,8 @@ __check_config() {
   local _url _source_vars _officially_deprecated
   for _url in "${_extra_urls[@]}" "${_accepted_var_urls[@]}"; do
     if ! : >"${_tmp_upstream}" ||
-      ! curl -fsSL "${_url}" -o "${_tmp_upstream}" 2>/dev/null ||
-      [[ ! -s "${_tmp_upstream}" ]] ||
-      ! _source_vars=$(__config_vars "${_tmp_upstream}"); then
+      ! curl --max-time 10 --connect-timeout 5 -fsSL "${_url}" -o "${_tmp_upstream}" 2>/dev/null ||
+      ! _source_vars=$(__config_vars "${_tmp_upstream}") || [[ -z "${_source_vars}" ]]; then
       _unverified_urls+=("${_url}")
     elif [[ -n "${_prepare_url}" ]]; then
       # Linux-TkG's internal and staging options are only used for deprecation checks.
@@ -1924,8 +1963,10 @@ __check_config() {
   done
 
   # Sort and deduplicate
-  _local_vars=$(echo "${_local_vars}" | sort -u)
-  _upstream_vars=$(echo "${_upstream_vars}" | sort -u)
+  local LC_ALL=C
+  export LC_ALL
+  _local_vars=$(printf '%s\n' "${_local_vars}" | sed '/^$/d' | sort -u)
+  _upstream_vars=$(printf '%s\n' "${_upstream_vars}" | sed '/^$/d' | sort -u)
 
   # Find deprecated variables
   local _deprecated_vars=""
@@ -1934,12 +1975,12 @@ __check_config() {
     if [[ -n "${_accepted_only_vars}" ]]; then
       _upstream_vars_for_deprecated=$(printf '%s%s\n' "${_upstream_vars}" "${_accepted_only_vars}" | sort -u)
     fi
-    _deprecated_vars=$(comm -23 <(echo "${_local_vars}") <(echo "${_upstream_vars_for_deprecated}") 2>/dev/null)
+    _deprecated_vars=$(comm -23 <(printf '%s\n' "${_local_vars}") <(printf '%s\n' "${_upstream_vars_for_deprecated}"))
   fi
 
   # Find new variables
   local _new_vars
-  _new_vars=$(comm -13 <(echo "${_local_vars}") <(echo "${_upstream_vars}") 2>/dev/null)
+  _new_vars=$(comm -13 <(printf '%s\n' "${_local_vars}") <(printf '%s\n' "${_upstream_vars}"))
 
   # Check if any changes detected
   if [[ -n "${_deprecated_vars}" || -n "${_new_vars}" ]] || ((${#_unverified_urls[@]})); then
@@ -2000,7 +2041,7 @@ __handle_config() {
   fi
 
   if [[ -f "${_config_path}" ]]; then
-    __editor "${_config_path}" || return 1
+    __editor "${_config_path}"
   else
     # File doesn't exist - offer download
     __banner "${orange}"
@@ -2016,8 +2057,9 @@ __handle_config() {
         __error_config "Could not create a temporary file for ${_config_path}"
         return 1
       }
+      local _download_vars
       if ! curl --max-time 10 --connect-timeout 5 -fsSL "${_config_url}" -o "${_download}" 2>/dev/null ||
-        [[ ! -s "${_download}" ]]; then
+        ! _download_vars=$(__config_vars "${_download}") || [[ -z "${_download_vars}" ]]; then
         rm -f -- "${_download}"
         __error_config "Download failed from ${_config_url}"
         return 1
@@ -2030,7 +2072,7 @@ __handle_config() {
       fi
       rm -f -- "${_download}" || return 1
       __clear_screen
-      __editor "${_config_path}" || return 1
+      __editor "${_config_path}"
     else
       __clear_screen
       __msg info_orange "Download cancelled.${break}"
@@ -2098,7 +2140,7 @@ __menu() {
     "Proton|🎮 ${neon}Proton        ${gray} Run Windows games on the Linux system via Steam"
     "Config|🔧 ${neon}Config        ${gray} Enter external configuration files menu (Expert)"
     "Logs|📋 ${neon}Logs          ${gray} Browse build and system logs per package"
-    "Clean|🧹 ${neon}Clean         ${gray} Removes all temporary files for a clean installation"
+    "Clean|🧹 ${neon}Clean         ${gray} Remove cached checkouts and build files"
     "Help|❓ ${neon}Help          ${gray} Displays help and usage information about TkG-Installer"
     "Close|❎ ${neon}Close"
   )
@@ -2162,16 +2204,17 @@ __main_direct_mode() {
   if (($# == 1)); then
     local _install_func
     if [[ -n "${_config_arg}" ]]; then
-      __prepare fzf
+      __prepare curl fzf
       __clear_screen
       __menu_config || return
       __die 0 --quiet
     elif _install_func=$(__get_install_function "${_arg1}"); then
-      __prepare
+      __prepare git curl flock
       __banner
       "${_install_func}"
       return
     elif [[ "${_arg1}" == clean || "${_arg1}" == --clean ]]; then
+      __prepare git flock
       __clean cache || return
       __die 0 --quiet
     fi
@@ -2188,7 +2231,7 @@ __main_interactive_mode() {
   local _user_choice=""
 
   # Init and display fzf menu
-  __prepare fzf
+  __prepare curl fzf
   __clear_screen
   __menu || __die "$?" "Failed to initialize fzf menu!"
 
@@ -2201,6 +2244,7 @@ __main_interactive_mode() {
   # Handle standard installations
   local _install_func
   if _install_func=$(__get_install_function "${_user_choice}"); then
+    __prepare git curl flock
     __banner
     __clear_line
     "${_install_func}"
@@ -2208,18 +2252,20 @@ __main_interactive_mode() {
   fi
 
   # Handle special menu options
-  if [[ "${_user_choice}" == Config ]]; then
-    __menu_config || return $?
+  if [[ "${_user_choice}" == Config || "${_user_choice}" == Logs ]]; then
+    if [[ "${_user_choice}" == Config ]]; then
+      __menu_config || return
+    else
+      __menu_logs || return
+    fi
+    __clean runtime || return
     __clear_screen
-    exec "$0"
-  elif [[ "${_user_choice}" == Logs ]]; then
-    __menu_logs || return $?
-    __clear_screen
-    exec "$0"
+    exec "${BASH}" "$0"
   elif [[ "${_user_choice}" == Help ]]; then
     __help
     __die 0 --quiet
   elif [[ "${_user_choice}" == Clean ]]; then
+    __prepare git flock
     __clean cache || return
     __die 0 --quiet
   elif [[ "${_user_choice}" == Close ]]; then

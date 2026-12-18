@@ -1,8 +1,8 @@
 _tkginstaller() {
   local cur prev
-  local -r commands='linux linux-nvidia nvidia mesa wine proton config edit clean help dxvk vkd3d linux-tkg nvidia-all mesa-git wine-tkg proton-tkg updxvk upvkd3d l ln n m w p d c e h --help -h --clean'
-  local -r config_commands='config edit c e'
+  local -r config_commands='config edit customize c e cu'
   local -r config_packages='linux nvidia mesa wine proton dxvk vkd3d linux-tkg nvidia-all mesa-git wine-tkg proton-tkg updxvk upvkd3d l n m w p d v'
+  local -r commands="${config_packages} ${config_commands} linux-nvidia ln clean --clean help h --help -h"
 
   COMPREPLY=()
   cur=${COMP_WORDS[COMP_CWORD]}

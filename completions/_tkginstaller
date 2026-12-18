@@ -19,6 +19,7 @@ if [[ "${state}" == command ]]; then
     'proton:build and install Proton-TkG'
     'config:open or edit package configuration'
     'edit:edit package configuration'
+    'customize:alias for config'
     'clean:remove temporary files'
     'help:show help'
     'dxvk:configuration target'
@@ -37,13 +38,15 @@ if [[ "${state}" == command ]]; then
     'w:alias for wine'
     'p:alias for proton'
     'd:configuration alias for dxvk'
+    'v:configuration alias for vkd3d'
     'c:alias for config'
     'e:alias for edit'
+    'cu:alias for config'
     'h:alias for help'
   )
   _describe -t commands 'command' commands
 elif [[ "${state}" == argument ]]; then
-  if [[ "${words[2]}" =~ ^(config|edit|c|e)$ ]]; then
+  if [[ "${words[2]}" =~ ^(config|edit|customize|c|e|cu)$ ]]; then
     local -a packages=(
       'linux:Linux-TkG'
       'nvidia:NVIDIA drivers'
@@ -72,8 +75,10 @@ elif [[ "${state}" == argument ]]; then
     local -a actions=(
       'config:edit package configuration'
       'edit:edit package configuration'
+      'customize:alias for config'
       'c:alias for config'
       'e:alias for edit'
+      'cu:alias for config'
     )
     _describe -t actions 'action' actions
   fi
