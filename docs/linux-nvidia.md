@@ -1,4 +1,4 @@
-## Linux+Nvidia ─ Combined Kernel & Driver Installation
+## Linux + Nvidia - Combined Kernel & Driver Installation
 
 ---
 
@@ -18,6 +18,7 @@
 
 ### Quick Commands
 
+- In the main menu, select **Linux** → **Linux + Nvidia**.
 - **Install:**  
   `tkginstaller linux-nvidia` or `tkginstaller ln`
 
@@ -41,14 +42,14 @@
 - **Module selection:** Set `_module_nvidia_pkg` to `latest`, `vulkan` or `legacy` in `linux-tkg.cfg`, or choose a version when prompted.
 - **NVIDIA-All Preset Config:** Generated from the embedded preset with the driver version selected for the kernel module.
 - **Key nvidia-all options to check in the preset:**
-  - `_driver_version` — driver version to build (e.g. `"latest"`)
-  - `_dkms` — DKMS or static module
-  - `_open_source_modules` — open-source kernel modules
-  - `_blacklist_nouveau` — blacklist nouveau driver
-  - `_limit_vram_usage="true"` — enable the additional VRAM reuse profile (580+)
-  - `_cuda_no_stable_perf_limit="true"` — enable the additional CUDA performance profile (590+)
-  - `_cuda_disable_perf_boost="false"` — keep CUDA performance boost enabled; disabling it can reduce power use but increase latency (580+)
-  - `_dsc_dp_fix="true"` — enable DSC fixes and the Bigscreen Beyond DisplayPort workaround (595+)
+  - `_driver_version` - driver version to build (e.g. `"latest"`)
+  - `_dkms` - DKMS or static module
+  - `_open_source_modules` - open-source kernel modules
+  - `_blacklist_nouveau` - blacklist nouveau driver
+  - `_limit_vram_usage="true"` - enable the additional VRAM reuse profile (580+)
+  - `_cuda_no_stable_perf_limit="true"` - enable the additional CUDA performance profile (590+)
+  - `_cuda_disable_perf_boost="false"` - keep CUDA performance boost enabled; disabling it can reduce power use but increase latency (580+)
+  - `_dsc_dp_fix="true"` - enable DSC fixes and the Bigscreen Beyond DisplayPort workaround (595+)
 
 ---
 
@@ -65,7 +66,7 @@
 ### Tips
 
 - Run `tkginstaller config linux` first to review your kernel config before starting.
-- Enough free disk space is essential — both a kernel and Nvidia driver need significant space.
+- Enough free disk space is essential - both a kernel and Nvidia driver need significant space.
 - Join the Frogging-Family community for support.
 
 ---

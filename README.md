@@ -7,16 +7,15 @@
 
 <strong>Build &amp; install <a href="https://github.com/Frogging-Family">Frogging-Family</a> stuff with ease</strong>
 
-   <a href="https://raw.githubusercontent.com/damachine/tkginstaller/master/tkginstaller"><img src="https://img.shields.io/badge/Version-0.61.2-yellow?style=flat&logo=linux"></a> <a href="https://aur.archlinux.org/packages/tkginstaller-git"><img src="https://img.shields.io/aur/version/tkginstaller-git?&logo=arch-linux&label=AUR"></a> <a href="https://github.com/search?q=org%3AFrogging-Family+author%3Adamachine&type=commits"><img src="https://img.shields.io/badge/Frogging--Family-Collaborator-green?style=flat&logo=github"></a>
+   <a href="https://raw.githubusercontent.com/damachine/tkginstaller/master/tkginstaller"><img src="https://img.shields.io/badge/Version-0.61.3-yellow?style=flat&logo=linux"></a> <a href="https://aur.archlinux.org/packages/tkginstaller-git"><img src="https://img.shields.io/aur/version/tkginstaller-git?&logo=arch-linux&label=AUR"></a> <a href="https://github.com/search?q=org%3AFrogging-Family+author%3Adamachine&type=commits"><img src="https://img.shields.io/badge/Frogging--Family-Collaborator-green?style=flat&logo=github"></a>
    
 <strong>Features</strong>
- - CLI and fzf menu
- - Configuration editing and diffs
- - Combined Linux-TkG and Nvidia-all installation
- - Build log browser and cache cleanup
+ - CLI and fzf menu with previews
+ - Download, edit and compare configs with upstream
+ - Browse build logs and remove cached checkouts and build files
+ - Install Linux-TkG with nvidia-all on Arch-based distros
+ - Generate kernel PGO profiles from AutoFDO and Propeller workloads
 </pre>
-
-![TkG-Installer demo](images/demo.gif)
 
 <br />
 

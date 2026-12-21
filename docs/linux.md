@@ -1,4 +1,4 @@
-## Linux-TKG ─ Custom Linux kernels
+## Linux-TKG - Custom Linux kernels
 
 ---
 
@@ -13,7 +13,7 @@
 - **Build Time:** Compiling a kernel can take a significant amount of time, depending on your hardware. Subsequent builds are faster due to cached sources.
 - **Customization:** Allows for deep customization via the `linux-tkg.cfg` file. Use the configuration editor to tweak build options.
 - **Post-Install:** After a successful installation, you must **reboot** your system to use the new kernel.
-- **Cache Location:** `~/.tkginstaller/linux-tkg/` — kept between runs for faster updates.
+- **Cache Location:** `~/.tkginstaller/linux-tkg/` - kept between runs for faster updates.
 
 ---
 
@@ -37,6 +37,14 @@
   Kernel configuration options may change. Update your config regularly for new features and fixes.
 - **Backup:**  
   Always back up your config before making changes.
+
+---
+
+### Linux LLVM PGO Training
+
+Open **Linux** → **Linux LLVM PGO Training** to record an **AutoFDO** or **Propeller** profile for the running kernel. Both options run the training workload while recording.
+
+The workload derives the upstream tag from the running kernel release and uses a shallow checkout in `/tmp/linux-training-<tag>` for a temporary LLVM build of `vmlinux`. The recorder saves profiles under `~/.config/frogminer/` by default. See the [Linux-TkG optimization guide](https://github.com/damachine/linux-tkg/tree/staging/optimization) for the training kernel and tool requirements.
 
 ---
 
