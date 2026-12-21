@@ -4,7 +4,7 @@
 # website: https://github.com/damachine/tkginstaller
 
 # TkG-Installer VERSION definition
-readonly pkgver="v0.61.3"
+readonly pkgver="v0.61.4"
 
 # Save the original working directory and arguments for the one-shot restart.
 readonly _start_dir="${PWD}"
@@ -205,10 +205,7 @@ __msg() {
   # Map level
   local __color="" _prefix=""
 
-  if [[ "${_msg_level}" == prompt ]]; then
-    printf '%s' "${_msg}"
-    return 0
-  elif [[ "${_msg_level}" == info_green ]]; then
+  if [[ "${_msg_level}" == info_green ]]; then
     __color="${light}"
   elif [[ "${_msg_level}" == info_neon ]]; then
     __color="${neon}"
@@ -226,6 +223,21 @@ __msg() {
 
   # Print message
   printf '%s\n' "${__color}${_prefix}${_msg}${reset}"
+}
+
+# Prompt for input and leave a blank line after the answer.
+__prompt_answer() {
+  local _default="${2:-}"
+  printf '%s' "$1"
+  read -r _user_answer
+  : "${_user_answer:=${_default}}"
+
+  # With redirected input or output, Enter does not end the displayed prompt.
+  if [[ -t 0 && -t 1 ]]; then
+    printf '\n'
+  else
+    printf '\n\n'
+  fi
 }
 
 # Run one command with root privileges
@@ -505,7 +517,7 @@ __git_clone() {
       __msg info_green "${neon}${uline_on}CACHE${uline_off}:${reset} ${light}Selected source changed, replacing cached ${gray}${_package_name}${reset}${light} checkout...${reset}${break}"
     else
       local _head _fetched
-      __msg info_green "${break}${neon}${uline_on}PROGRESS${uline_off}:${reset} ${light}Updating ${gray}${_package_name}${reset}${light}...${reset}${break}"
+      __msg info_green "${neon}${uline_on}PROGRESS${uline_off}:${reset} ${light}Updating ${gray}${_package_name}${reset}${light}...${reset}${break}"
       # Use FETCH_HEAD so a failed update can be retried against the same branch.
       if git -C "${_checkout}" fetch --refmap='' origin "refs/heads/${_branch}"; then
         _head=$(git -C "${_checkout}" rev-parse HEAD) &&
@@ -530,15 +542,14 @@ __git_clone() {
       __msg warning "Fetch failed, trying a fresh clone..."
     fi
   elif [[ -n "${_package_name}" ]]; then
-    __msg info_green "${break}${neon}${uline_on}PROGRESS${uline_off}:${reset} ${light}Cloning ${gray}${_package_name}${reset} ${light}from Frogging-Family repository...${reset}${break}"
+    __msg info_green "${neon}${uline_on}PROGRESS${uline_off}:${reset} ${light}Cloning ${gray}${_package_name}${reset}${light}...${reset}${break}"
   fi
 
   local _patch
   if [[ -d "${_checkout}" && ! -d "${_checkout}/.git" ]] &&
     ! IFS= read -r -d '' _patch < <(__find_immutable_patches "${_checkout}" first); then
     __msg warning "Found a directory without Git metadata: ${_checkout}"
-    __msg prompt "Restore a fresh checkout here? [y/N]: "
-    __prompt_answer "n"
+    __prompt_answer "Restore a fresh checkout here? [y/N]: " n
     [[ "${_user_answer,,}" =~ ^(y|yes)$ ]] || return 1
   fi
 
@@ -1063,13 +1074,6 @@ __install_package() {
   return "${_status}"
 }
 
-# Prompt user with default value
-__prompt_answer() {
-  local _default="${1:-n}"
-  read -r _user_answer
-  : "${_user_answer:=${_default}}"
-}
-
 # Linux-TkG installation
 __linux_install() {
   __msgpkg "Linux-TkG" "${_reposrc}/linux-tkg/blob/master/customization.cfg"
@@ -1080,14 +1084,13 @@ __linux_install() {
   __msg info_green "${break}${neon}${uline_on}SOURCE${uline_off}:${reset} ${light}Which Linux-TkG repository do you want to use?${reset}${break}"
   __msg plain " ${neon}${uline_on}0${uline_off}${reset} │ Upstream       ${gray}${_reposrc}/linux-tkg${reset}"
   __msg plain " ${orange}1${reset} │ Staging fork   ${gray}https://github.com/damachine/linux-tkg${reset} ${orange}(branch: staging)${reset}${break}"
-  __msg prompt "[${neon}${uline_on}0${uline_off}${reset}/${orange}1${reset}] (Enter = 0): "
-  __prompt_answer 0
+  __prompt_answer "[${neon}${uline_on}0${uline_off}${reset}/${orange}1${reset}] (Enter = 0): " 0
   if [[ "${_user_answer}" == 1 ]]; then
     _linux_repo="${_reposrc_damachine}"
     _linux_branch="staging"
   fi
 
-  __msg plain "${break} Detected distro: ${gray}${_distro_name}${reset}"
+  __msg plain " Detected distro: ${gray}${_distro_name}${reset}${break}"
   if [[ "${_is_arch_based}" == "true" ]]; then
     set -- makepkg -Ccfsi
   else
@@ -1100,13 +1103,11 @@ __linux_install() {
   # Offer uninstall help for non-Arch
   if [[ "${_is_arch_based}" != "true" && ${_status} -eq 0 ]]; then
     __msg info_green "${break}${neon}${uline_on}TIP${uline_off}:${reset}${light} Uninstalling custom kernels has to be done manually.${break}"
-    __msg prompt "Show uninstall info now? [y/N]: "
-    read -r _show_info
-    [[ "${_show_info,,}" =~ ^(y|yes)$ ]] && { cd "${_tmpdir}/linux-tkg" && ./install.sh uninstall-help; }
+    __prompt_answer "Show uninstall info now? [y/N]: " n
+    [[ "${_user_answer,,}" =~ ^(y|yes)$ ]] && { cd "${_tmpdir}/linux-tkg" && ./install.sh uninstall-help; }
 
     if [[ "${_linux_branch}" == staging && "${_distro_id,,}" == gentoo ]]; then
-      __msg prompt "${break}Run the Linux-TkG uninstaller now? [y/N]: "
-      __prompt_answer n
+      __prompt_answer "Run the Linux-TkG uninstaller now? [y/N]: " n
       if [[ "${_user_answer,,}" =~ ^(y|yes)$ ]]; then
         bash ./install.sh uninstall
       fi
@@ -1150,36 +1151,50 @@ __linux_training() {
     return 1
   fi
 
-  local _release _release_pattern='^([0-9]+\.[0-9]+)(\.([0-9]+))?(-rc[0-9]+)?($|[-+])'
-  _release=$(uname -r) || return
-  if [[ ! "${_release}" =~ ${_release_pattern} ]]; then
-    __msg error "Could not determine the upstream Linux version from ${_release}."
-    return 1
-  fi
-
-  local _version="${BASH_REMATCH[1]}" _patch="${BASH_REMATCH[3]}" _rc="${BASH_REMATCH[4]}"
-  local _tag="v${_version}${_rc}"
-  local _repo=https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git
-  if [[ -n "${_patch}" && "${_patch}" != 0 ]]; then
-    _tag="v${_version}.${_patch}${_rc}"
-    _repo=https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git
+  local _user_answer _workload=./optimization/run-workload.sh
+  __prompt_answer "${break}Training workload [0 = Linux-TkG (default), 1 = CachyOS]: " 0
+  if [[ "${_user_answer}" == 1 ]]; then
+    __git_clone https://github.com/CachyOS/cachyos-benchmarker.git \
+      "${_tmpdir}/cachyos-benchmarker" master "CachyOS benchmarker" false || return
+    # The recorder splits the command on whitespace. Use the sibling checkout.
+    _workload=../cachyos-benchmarker/kernel-autofdo.sh
   fi
 
   local _checkout="${_tmpdir}/linux-tkg-training"
   __git_clone "${_reposrc_damachine}" "${_checkout}" staging "Linux-TkG training" false || return
   __cd_safe "${_checkout}" || return
-  if [[ ! -x ./optimization/generate-profile.sh || ! -x ./optimization/run-workload.sh ]]; then
-    __msg error "The Linux-TkG staging checkout is missing the training scripts."
+  if [[ ! -x ./optimization/generate-profile.sh || ! -x "${_workload}" ]]; then
+    __msg error "Check that ./optimization/generate-profile.sh and ${_workload} exist and are executable."
     return 1
   fi
 
-  local -x KERNEL_SOURCE="/tmp/linux-training-${_tag}"
-  __msg info_green "${break}Training source: Linux ${_tag} (running kernel: ${_release}).${break}"
-  __prepare_linux_training_source "${KERNEL_SOURCE}" "${_tag}" "${_repo}" || return
+  if [[ "${_workload}" == ./optimization/run-workload.sh ]]; then
+    local _release _release_pattern='^([0-9]+\.[0-9]+)(\.([0-9]+))?(-rc[0-9]+)?($|[-+])'
+    _release=$(uname -r) || return
+    if [[ ! "${_release}" =~ ${_release_pattern} ]]; then
+      __msg error "Could not determine the upstream Linux version from ${_release}."
+      return 1
+    fi
+
+    local _version="${BASH_REMATCH[1]}" _patch="${BASH_REMATCH[3]}" _rc="${BASH_REMATCH[4]}"
+    local _tag="v${_version}${_rc}"
+    local _repo=https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git
+    if [[ -n "${_patch}" && "${_patch}" != 0 ]]; then
+      _tag="v${_version}.${_patch}${_rc}"
+      _repo=https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git
+    fi
+
+    local -x KERNEL_SOURCE="/tmp/linux-training-${_tag}"
+    __msg info_green "${break}Training source: Linux ${_tag} (running kernel: ${_release}).${break}"
+    __prepare_linux_training_source "${KERNEL_SOURCE}" "${_tag}" "${_repo}" || return
+  else
+    "${_workload}" --check || return
+  fi
+
   if [[ "$1" == autofdo ]]; then
-    AUTOFDO_NATIVE_CMD=./optimization/run-workload.sh ./optimization/generate-profile.sh autofdo
+    AUTOFDO_NATIVE_CMD="${_workload}" ./optimization/generate-profile.sh autofdo
   elif [[ "$1" == propeller ]]; then
-    PROPELLER_CMD=./optimization/run-workload.sh ./optimization/generate-profile.sh propeller
+    PROPELLER_CMD="${_workload}" ./optimization/generate-profile.sh propeller
   fi
 }
 
@@ -1191,7 +1206,7 @@ __nvidia_install() {
   local _nvidia_repo="${_pkgrepo[nvidia]}"
   local _nvidia_branch="master"
 
-  __msg plain "${break} Detected distro: ${gray}${_distro_name}${reset}"
+  __msg plain "${break} Detected distro: ${gray}${_distro_name}${reset}${break}"
 
   # nvidia-all now ships install.sh for multi-distro support.
   if [[ "${_is_arch_based}" == "true" ]]; then
@@ -1310,19 +1325,18 @@ __linux_nvidia_install() {
     __msg plain " ${orange}1${reset} │ ${_nvidia_versions[vulkan]}   ${gray}- Vulkan developer beta${reset}"
     __msg plain " ${gray}2${reset} │ ${_nvidia_versions[legacy]}  ${gray}- legacy/LTS branch${reset}"
     __msg plain " ${red}9${reset} │ Cancel${break}"
-    __msg prompt "[${neon}${uline_on}0${uline_off}${reset}/${orange}1${reset}/${gray}2${reset}/${red}9${reset}] (Enter = 0): "
-    __prompt_answer 0
+    __prompt_answer "[${neon}${uline_on}0${uline_off}${reset}/${orange}1${reset}/${gray}2${reset}/${red}9${reset}] (Enter = 0): " 0
     if [[ "${_user_answer}" == 1 ]]; then
       _pf_nvidia_variant="vulkan"
     elif [[ "${_user_answer}" == 2 ]]; then
       _pf_nvidia_variant="legacy"
     elif [[ "${_user_answer}" == 9 ]]; then
-      __msg info_green "${break}${orange}Cancelled by user${reset}${break}"
+      __msg info_green "${orange}Cancelled by user${reset}${break}"
       __die 1 --quiet
     else
       _pf_nvidia_variant="latest"
     fi
-    __msg plain "${break} Selected: ${gray}${_nvidia_versions[${_pf_nvidia_variant}]}${reset}"
+    __msg plain " Selected: ${gray}${_nvidia_versions[${_pf_nvidia_variant}]}${reset}${break}"
   fi
   _pf_nvidia="${_nvidia_versions[${_pf_nvidia_variant}]}"
 
@@ -1467,7 +1481,7 @@ __mesa_install() {
 __wine_install() {
   __msgpkg "Wine-TkG" "${_reposrc}/wine-tkg-git/refs/heads/master/wine-tkg-git/customization.cfg"
 
-  __msg plain "${break} Detected distro: ${gray}${_distro_name}${reset}"
+  __msg plain "${break} Detected distro: ${gray}${_distro_name}${reset}${break}"
   if [[ "${_is_arch_based}" == "true" ]]; then
     set -- makepkg -Ccfsi
   else
@@ -1488,26 +1502,23 @@ __dxvk_tools_prepare() {
   __msg info_green "${neon}${uline_on}NOTE${uline_off}:${reset} ${light}Proton-TkG builds DXVK from Git by default.${reset}${break}"
   __msg plain " Set ${gray}_use_dxvk=\"prebuilt\"${reset} in ${gray}proton-tkg.cfg${reset} to use custom builds.${break}"
 
-  __msg prompt "[${orange}${uline_on}0${uline_off}${reset}/${neon}1${reset}/${orange}2${reset}/${red}9${reset}] (Enter = 0): "
-  __prompt_answer 0
+  __prompt_answer "[${orange}${uline_on}0${uline_off}${reset}/${neon}1${reset}/${orange}2${reset}/${red}9${reset}] (Enter = 0): " 0
 
   local _build_dxvk=false _build_vkd3d=false _dxvk_built=false
 
   if [[ "${_user_answer}" == 9 ]]; then
-    __msg info_green "${break}${orange}Cancelled${reset}${break}"
+    __msg info_green "${orange}Cancelled${reset}${break}"
     __die 1 --quiet
   elif [[ "${_user_answer}" == 2 ]]; then
-    __msg prompt "${break}Build DXVK? [y/N]: "
-    __prompt_answer "n"
+    __prompt_answer "Build DXVK? [y/N]: " n
     [[ "${_user_answer,,}" =~ ^(y|yes)$ ]] && _build_dxvk=true
-    __msg prompt "Build vkd3d-proton? [y/N]: "
-    __prompt_answer "n"
+    __prompt_answer "Build vkd3d-proton? [y/N]: " n
     [[ "${_user_answer,,}" =~ ^(y|yes)$ ]] && _build_vkd3d=true
   elif [[ "${_user_answer}" == 1 ]]; then
     _build_dxvk=true
     _build_vkd3d=true
   else
-    __msg info_green "${break}${orange}Skipping DXVK/vkd3d${reset}"
+    __msg info_green "${orange}Skipping DXVK/vkd3d${reset}"
     return 0
   fi
 
@@ -1542,8 +1553,7 @@ __dxvk_tools_prepare() {
 
   # Upstream accepts prebuilt DXVK. It builds its own vkd3d-proton.
   if [[ "${_dxvk_built}" == "true" ]]; then
-    __msg prompt "${break}Export DXVK for Proton-TkG? [y/N]: "
-    __prompt_answer "n"
+    __prompt_answer "${break}Export DXVK for Proton-TkG? [y/N]: " n
     if [[ "${_user_answer,,}" =~ ^(y|yes)$ ]] && ! (
       _dest="${_tmpdir}/wine-tkg-git/${_pkgdir[proton]}/external-resources/dxvk"
       __check_removal_path "${_dest}" || exit 1
@@ -1576,8 +1586,7 @@ __proton_install() {
 
   # Offer cleanup after successful build
   if [[ ${_status} -eq 0 ]]; then
-    __msg prompt "Run './proton-tkg.sh clean'? [y/N]: "
-    read -r _user_answer
+    __prompt_answer "Run './proton-tkg.sh clean'? [y/N]: " n
     if [[ "${_user_answer,,}" =~ ^(y|yes)$ ]]; then
       __install_package "${_pkgrepo[proton]}" "Proton-TkG" "${_pkgdir[proton]}" master reuse ./proton-tkg.sh clean
       _status=$?
@@ -1597,8 +1606,7 @@ __error_config() {
   __clear_screen
   __banner "${red}"
   __msg error "${_msg}"
-  __msg prompt "Press Enter to continue...${break}"
-  read -r _user_answer
+  __prompt_answer "Press Enter to continue..."
   __clear_screen
 }
 
@@ -1775,8 +1783,7 @@ ${light}   Select a package to view its logs:"
       __banner "${orange}"
       __msg warning "No log files found for ${_pkg_key}:${break}"
       __msg plain " ${gray}${_selected_log_dir}${reset}${break}"
-      __msg prompt "Press Enter to continue..."
-      read -r _user_answer
+      __prompt_answer "Press Enter to continue..."
       __clear_screen
       continue
     fi
@@ -1943,14 +1950,12 @@ __menu_config() {
       __banner "${orange}"
       __msg warning "Configuration directory not found.${break}"
       __msg plain " Creating directory:${reset}${gray} ${_localcfg}${reset}${break}"
-      __msg prompt "Do you want to create the configuration directory? [y/N]: "
-
       local _old_trap_int=""
       _old_trap_int=$(trap -p INT 2>/dev/null)
       local _prompt_aborted=false
       # Return from __prompt_answer, then restore the handler below.
       trap '_prompt_aborted=true; return 130' INT
-      __prompt_answer "n"
+      __prompt_answer "Do you want to create the configuration directory? [y/N]: " n
       if [[ -n "${_old_trap_int}" ]]; then eval "${_old_trap_int}"; else trap - INT; fi
       if [[ "${_prompt_aborted}" == true ]]; then
         __msg plain "${break}Aborted by user."
@@ -1966,8 +1971,7 @@ __menu_config() {
         __banner
         __msg info_green "Configuration directory created:${reset}${gray} ${_localcfg}${reset}${break}"
         __msg plain " You can now manage your${reset}${gray} customization.cfg${reset} files.${break}"
-        __msg prompt "Press Enter to continue...${break}"
-        read -r _user_answer
+        __prompt_answer "Press Enter to continue..."
         __clear_screen
         continue
       else
@@ -1975,8 +1979,7 @@ __menu_config() {
         __banner "${orange}"
         __msg info_orange "Directory creation cancelled.${break}"
         __msg plain " No changes were made.${break}"
-        __msg prompt "Press Enter to continue...${break}"
-        read -r _user_answer
+        __prompt_answer "Press Enter to continue..."
         __clear_screen
         return 0
       fi
@@ -2148,8 +2151,7 @@ __check_config() {
       __msg plain " ${gray}${_url}${reset}"
     done
     echo
-    __msg prompt "Press Enter to continue..."
-    read -r _user_answer
+    __prompt_answer "Press Enter to continue..."
   fi
 
   rm -f -- "${_tmp_upstream}"
@@ -2172,8 +2174,7 @@ __handle_config() {
     __msg warning "Configuration file does not exist.${break}"
     __msg plain " Local:  ${gray}${_config_path}${reset}"
     __msg plain " Remote: ${gray}${_config_url}${reset}${break}"
-    __msg prompt "Download default configuration? [y/N]: "
-    __prompt_answer "n"
+    __prompt_answer "Download default configuration? [y/N]: " n
 
     if [[ "${_user_answer,,}" =~ ^(y|yes)$ ]]; then
       local _download
@@ -2200,8 +2201,7 @@ __handle_config() {
     else
       __clear_screen
       __msg info_orange "Download cancelled.${break}"
-      __msg prompt "Press Enter..."
-      read -r _user_answer
+      __prompt_answer "Press Enter to continue..."
       __clear_screen
       return 1
     fi
@@ -2458,19 +2458,18 @@ if ((EUID == 0)); then
   __banner "${orange}"
   __msg warning "You are running as root!${break}"
   __msg plain " Running this script as root is not recommended.${break}"
-  __msg prompt "Do you really want to continue as root? [y/N]: "
-  read -r _user_answer
+  __prompt_answer "Do you really want to continue as root? [y/N]: "
   trap - INT
   if [[ "${_user_answer}" =~ ^([yY]|[yY][eE][sS])$ ]]; then
     # User confirmed - continue
     :
   elif [[ "${_user_answer}" =~ ^([nN]|[nN][oO])$ ]]; then
     # Explicit no
-    __msg plain "${break}${red}Aborted by user.${break}"
+    __msg plain "${red}Aborted by user.${break}"
     __die 1 --quiet
   else
     # Invalid input - treat as no (default)
-    __msg plain "${break}${orange}Invalid input. Defaulting to 'No'.${break}"
+    __msg plain "${orange}Invalid input. Defaulting to 'No'.${break}"
     __msg plain "${red}Aborted.${break}"
     __die 1 --quiet
   fi

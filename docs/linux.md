@@ -42,9 +42,12 @@
 
 ### Linux LLVM PGO Training
 
-Open **Linux** → **Linux LLVM PGO Training** to record an **AutoFDO** or **Propeller** profile for the running kernel. Both options run the training workload while recording.
+Open **Linux** → **Linux LLVM PGO Training**, select **AutoFDO** or **Propeller**, then choose the workload.
 
-The workload derives the upstream tag from the running kernel release and uses a shallow checkout in `/tmp/linux-training-<tag>` for a temporary LLVM build of `vmlinux`. The recorder saves profiles under `~/.config/frogminer/` by default. See the [Linux-TkG optimization guide](https://github.com/damachine/linux-tkg/tree/staging/optimization) for the training kernel and tool requirements.
+- **Linux-TkG (0, default)** runs `run-workload.sh`. It uses a shallow checkout of the upstream tag matching the running kernel in `/tmp/linux-training-<tag>` for a temporary LLVM build of `vmlinux`.
+- **CachyOS (1)** clones or updates `~/.tkginstaller/.cache/cachyos-benchmarker` and runs `kernel-autofdo.sh --check` before recording. If the check reports a missing command, install the package that provides it on Arch or Gentoo, then retry. The full workload also needs kernel build tools, benchmarker dependencies and disk space under `~/profiling`. See the [CachyOS workload guide](https://github.com/CachyOS/cachyos-benchmarker#kernel-autofdo-training) and [benchmarker package dependencies](https://packages.cachyos.org/package/cachyos/x86_64/cachyos-benchmarker).
+
+Both workloads use Linux-TkG's profile recorder. It saves profiles under `~/.config/frogminer/` by default and logs to `logs/profile-training.log.txt` in the `linux-tkg-training` checkout. See the [Linux-TkG optimization guide](https://github.com/damachine/linux-tkg/tree/staging/optimization) for the training kernel and recorder requirements.
 
 ---
 
