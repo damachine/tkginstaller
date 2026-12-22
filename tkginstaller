@@ -4,7 +4,7 @@
 # website: https://github.com/damachine/tkginstaller
 
 # TkG-Installer VERSION definition
-readonly pkgver="v0.61.6"
+readonly pkgver="v0.61.7"
 
 # Save the original working directory and arguments for the one-shot restart.
 readonly _start_dir="${PWD}"
@@ -1145,6 +1145,71 @@ __prepare_linux_training_source() {
   return 1
 }
 
+__fetch_linux_training_asset() (
+  local _target="$1" _format="$2" _url="$3"
+  local _dir="${_target%/*}" _name="${_target##*/}" _stage
+  __check_owned_path "${_target}" || return 1
+  if [[ -d "${_target}" || (-f "${_target}" && -s "${_target}") ]]; then
+    return 0
+  fi
+  if [[ "${_format}" == 7z ]] && ! command -v 7z >/dev/null 2>&1; then
+    __msg warning "7z is required to extract ${_name}."
+    return 1
+  fi
+
+  mkdir -p -- "${_dir}" || return 1
+  _stage=$(mktemp -d -- "${_dir}/.download.XXXXXX") || return 1
+  trap 'rm -rf --one-file-system -- "${_stage}" || exit 1' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  trap 'exit 129' HUP
+
+  __msg info_green "Preparing benchmark input: ${_name}"
+  curl -fL --proto '=https' --proto-redir '=https' --connect-timeout 10 --retry 2 \
+    -o "${_stage}/download" "${_url}" || return 1
+
+  case "${_format}" in
+    file) mv -- "${_stage}/download" "${_stage}/${_name}" ;;
+    xz-archive) xz -t -- "${_stage}/download" && mv -- "${_stage}/download" "${_stage}/${_name}" ;;
+    xz) xz -dc -- "${_stage}/download" >"${_stage}/${_name}" ;;
+    7z) 7z x -t7z -so "${_stage}/download" "$4" >"${_stage}/${_name}" ;;
+    tree) tar --no-same-owner --no-same-permissions -xf "${_stage}/download" -C "${_stage}" ;;
+  esac || return 1
+
+  local _prepared="${_stage}/${_name}"
+  [[ ! -L "${_prepared}" && (-d "${_prepared}" || (-f "${_prepared}" && -s "${_prepared}")) ]] &&
+    mv -T -- "${_prepared}" "${_target}"
+)
+
+__prepare_linux_training_benchmarks() {
+  local _dir="$1" _asset _name _format _url _member
+  # Match the assets used by CachyOS Benchmarker at efab0df6dc0b.
+  local -a _assets=(
+    'ffmpeg.tar.xz|xz-archive|https://ffmpeg.org/releases/ffmpeg-7.0.1.tar.xz'
+    'firefox102.tar|xz|https://archive.mozilla.org/pub/firefox/releases/102.9.0esr/source/firefox-102.9.0esr.source.tar.xz'
+    'bmw_cpu_mod.blend|file|https://raw.githubusercontent.com/CachyOS/cachyos-benchmarker/efab0df6dc0b5bc8f6e0e240571bfb3ed3e2ea9c/bmw_cpu_mod.blend'
+  )
+  if command -v x265 >/dev/null 2>&1; then
+    local _video=Bosphorus_1920x1080_120fps_420_8bit_YUV
+    _assets+=("bosphorus_hd.y4m|7z|https://ultravideo.fi/video/${_video}_Y4M.7z|${_video}.y4m")
+  fi
+  if [[ "$(uname -m)" == x86_64 ]]; then
+    _assets+=(
+      'y-cruncher v0.8.6.9545-static|tree|https://github.com/Mysticial/y-cruncher/releases/download/v0.8.6.9545/y-cruncher.v0.8.6.9545-static.tar.xz'
+      'namd/NAMD_3.0b6_Linux-x86_64-multicore|tree|https://www.ks.uiuc.edu/Research/namd/3.0b6/download/120834/NAMD_3.0b6_Linux-x86_64-multicore.tar.gz'
+      'namd/apoa1|tree|https://www.ks.uiuc.edu/Research/namd/utilities/apoa1.tar.gz'
+    )
+  fi
+
+  __check_owned_path "${_dir}" && mkdir -p -- "${_dir}" || return 1
+  for _asset in "${_assets[@]}"; do
+    IFS='|' read -r _name _format _url _member <<<"${_asset}"
+    if ! __fetch_linux_training_asset "${_dir}/${_name}" "${_format}" "${_url}" "${_member}"; then
+      __msg warning "Could not prepare benchmark input ${_name}. Workloads requiring it will be skipped."
+    fi
+  done
+}
+
 __linux_training() {
   if ((EUID == 0)); then
     __msg error "Run Linux LLVM PGO Training as your normal user."
@@ -1153,9 +1218,9 @@ __linux_training() {
 
   local _user_answer _workload=./optimization/run-workload.sh
   __msg info_green "${break}${neon}${uline_on}CHOICE${uline_off}:${reset} ${light}Which training workload do you want?${reset}${break}"
-  __msg plain " ${orange}${uline_on}0${uline_off}${reset} │ Linux-TkG             ${gray}Run the bundled workload${reset}"
-  __msg plain " ${neon}1${reset} │ Linux-TkG + CachyOS   ${light}Add local benchmarks${reset}"
-  __msg plain " ${orange}2${reset} │ CachyOS               ${gray}Run the CachyOS benchmarker${reset}"
+  __msg plain " ${orange}${uline_on}0${uline_off}${reset} │ Linux-TkG             ${gray}Run default workload${reset}"
+  __msg plain " ${neon}1${reset} │ Linux-TkG + CachyOS   ${light}Run combined workloads${reset}"
+  __msg plain " ${orange}2${reset} │ CachyOS               ${gray}Run the CachyOS autofdo benchmarker${reset}"
   __msg plain " ${red}9${reset} │ Cancel${break}"
 
   __msg info_green "${neon}${uline_on}NOTE${uline_off}:${reset} ${light}Option 1 enables desktop and gaming workloads by default.${reset}${break}"
@@ -1164,9 +1229,6 @@ __linux_training() {
   if [[ "${_user_answer}" == 9 ]]; then
     __msg info_green "${orange}Cancelled${reset}${break}"
     __die 1 --quiet
-  elif [[ "${_user_answer}" == 1 ]]; then
-    local -x WORKLOAD_BENCHMARK_DIR="${WORKLOAD_BENCHMARK_DIR:-${HOME}/profiling}"
-    local -x WORKLOAD_DESKTOP="${WORKLOAD_DESKTOP:-1}" WORKLOAD_GAMING="${WORKLOAD_GAMING:-1}"
   elif [[ "${_user_answer}" == 2 ]]; then
     __git_clone https://github.com/CachyOS/cachyos-benchmarker.git \
       "${_tmpdir}/cachyos-benchmarker" master "CachyOS benchmarker" false || return
@@ -1203,6 +1265,14 @@ __linux_training() {
     __prepare_linux_training_source "${KERNEL_SOURCE}" "${_tag}" "${_repo}" || return
   else
     "${_workload}" --check || return
+  fi
+
+  if [[ "${_user_answer}" == 1 ]]; then
+    local -x WORKLOAD_DESKTOP="${WORKLOAD_DESKTOP:-1}" WORKLOAD_GAMING="${WORKLOAD_GAMING:-1}"
+    if [[ -z "${WORKLOAD_BENCHMARK_DIR:-}" ]]; then
+      local -x WORKLOAD_BENCHMARK_DIR="${_checkout}/benchmarks"
+      __prepare_linux_training_benchmarks "${WORKLOAD_BENCHMARK_DIR}" || return
+    fi
   fi
 
   if [[ "$1" == autofdo ]]; then
