@@ -4,7 +4,7 @@
 # website: https://github.com/damachine/tkginstaller
 
 # TkG-Installer VERSION definition
-readonly pkgver="v0.61.7"
+readonly pkgver="v0.61.8"
 
 # Save the original working directory and arguments for the one-shot restart.
 readonly _start_dir="${PWD}"
@@ -16,6 +16,7 @@ _combined_pkgdir=""
 _cache_lock=""
 _pending_clone=""
 _pending_checkout=""
+_started_ydotool_service=false
 
 # =============================================================================
 # ENVIRONMENT SETUP
@@ -707,6 +708,7 @@ __clean() {
       fi
     fi
     if [[ "${_scope}" == runtime ]]; then
+      __stop_linux_training_ydotool || _status=1
       __clean_clone || _status=1
       if ((${#_runtime_tmpfiles[@]})); then
         rm -f -- "${_runtime_tmpfiles[@]}" || _status=$?
@@ -1083,9 +1085,13 @@ __linux_install() {
   local _linux_branch="master"
   __msg info_green "${break}${neon}${uline_on}SOURCE${uline_off}:${reset} ${light}Which Linux-TkG repository do you want to use?${reset}${break}"
   __msg plain " ${neon}${uline_on}0${uline_off}${reset} │ Upstream       ${gray}${_reposrc}/linux-tkg${reset}"
-  __msg plain " ${orange}1${reset} │ Staging fork   ${gray}https://github.com/damachine/linux-tkg${reset} ${orange}(branch: staging)${reset}${break}"
-  __prompt_answer "[${neon}${uline_on}0${uline_off}${reset}/${orange}1${reset}] (Enter = 0): " 0
-  if [[ "${_user_answer}" == 1 ]]; then
+  __msg plain " ${orange}1${reset} │ Staging fork   ${gray}https://github.com/damachine/linux-tkg${reset} ${orange}(branch: staging)${reset}"
+  __msg plain " ${red}9${reset} │ Cancel${break}"
+  __prompt_answer "[${neon}${uline_on}0${uline_off}${reset}/${orange}1${reset}/${red}9${reset}] (Enter = 0): " 0
+  if [[ "${_user_answer}" == 9 ]]; then
+    __msg info_green "${orange}Cancelled${reset}${break}"
+    __die 1 --quiet
+  elif [[ "${_user_answer}" == 1 ]]; then
     _linux_repo="${_reposrc_damachine}"
     _linux_branch="staging"
   fi
@@ -1168,13 +1174,17 @@ __fetch_linux_training_asset() (
   curl -fL --proto '=https' --proto-redir '=https' --connect-timeout 10 --retry 2 \
     -o "${_stage}/download" "${_url}" || return 1
 
-  case "${_format}" in
-    file) mv -- "${_stage}/download" "${_stage}/${_name}" ;;
-    xz-archive) xz -t -- "${_stage}/download" && mv -- "${_stage}/download" "${_stage}/${_name}" ;;
-    xz) xz -dc -- "${_stage}/download" >"${_stage}/${_name}" ;;
-    7z) 7z x -t7z -so "${_stage}/download" "$4" >"${_stage}/${_name}" ;;
-    tree) tar --no-same-owner --no-same-permissions -xf "${_stage}/download" -C "${_stage}" ;;
-  esac || return 1
+  if [[ "${_format}" == file ]]; then
+    mv -- "${_stage}/download" "${_stage}/${_name}"
+  elif [[ "${_format}" == xz-archive ]]; then
+    xz -t -- "${_stage}/download" && mv -- "${_stage}/download" "${_stage}/${_name}"
+  elif [[ "${_format}" == xz ]]; then
+    xz -dc -- "${_stage}/download" >"${_stage}/${_name}"
+  elif [[ "${_format}" == 7z ]]; then
+    7z x -t7z -so "${_stage}/download" "$4" >"${_stage}/${_name}"
+  elif [[ "${_format}" == tree ]]; then
+    tar --no-same-owner --no-same-permissions -xf "${_stage}/download" -C "${_stage}"
+  fi || return 1
 
   local _prepared="${_stage}/${_name}"
   [[ ! -L "${_prepared}" && (-d "${_prepared}" || (-f "${_prepared}" && -s "${_prepared}")) ]] &&
@@ -1208,6 +1218,85 @@ __prepare_linux_training_benchmarks() {
       __msg warning "Could not prepare benchmark input ${_name}. Workloads requiring it will be skipped."
     fi
   done
+}
+
+# Reuse the session socket or start the packaged user service for this run.
+__start_linux_training_ydotool() {
+  local _default_socket="${XDG_RUNTIME_DIR:-/tmp}/.ydotool_socket"
+  local _socket="${YDOTOOL_SOCKET:-${_default_socket}}"
+  [[ -S "${_socket}" ]] && return 0
+  if [[ "${_socket}" != "${_default_socket}" ]] || ! command -v systemctl >/dev/null 2>&1; then
+    return 1
+  fi
+
+  local _state _attempt
+  _state=$(systemctl --user show --property=ActiveState --value ydotool.service) || return 1
+  if [[ "${_state}" == inactive || "${_state}" == failed ]]; then
+    # Register cleanup before requesting a start so signal handlers can stop it.
+    _started_ydotool_service=true
+    systemctl --user start ydotool.service || return 1
+  elif [[ "${_state}" != active && "${_state}" != activating && "${_state}" != reloading ]]; then
+    return 1
+  fi
+
+  for ((_attempt = 0; _attempt < 20; _attempt++)); do
+    [[ -S "${_socket}" ]] && return 0
+    sleep 0.1
+  done
+  [[ -S "${_socket}" ]]
+}
+
+__stop_linux_training_ydotool() {
+  [[ "${_started_ydotool_service}" == true ]] || return 0
+  if ! systemctl --user stop ydotool.service; then
+    __msg warning "Could not stop ydotool.service."
+    return 1
+  fi
+  _started_ydotool_service=false
+}
+
+# Prepare the upstream desktop runner and its data before starting perf.
+__prepare_linux_training_desktop() {
+  local _script="$1" _data="$2" _tool _checksum
+  if [[ -z "${WAYLAND_DISPLAY:-}" || ":${XDG_CURRENT_DESKTOP:-}:" != *:KDE:* ]]; then
+    __msg warning "The external desktop workload requires a Plasma Wayland session."
+    return 1
+  fi
+
+  for _tool in python3 git tar zstd rg setsid flock dbus-run-session dolphin kate konsole \
+    ydotool curl ffmpeg vkmark glmark2-wayland "${LIBREOFFICE_BIN:-libreoffice}" "${MPV_BIN:-mpv}"; do
+    command -v "${_tool}" >/dev/null 2>&1 || {
+      __msg warning "The external desktop workload requires ${_tool}."
+      return 1
+    }
+  done
+  if ! command -v "${BRAVE_BIN:-brave}" >/dev/null 2>&1 &&
+    ! { [[ "${BRAVE_BIN:-brave}" == brave ]] && command -v brave-browser >/dev/null 2>&1; }; then
+    __msg warning "The external desktop workload requires Brave."
+    return 1
+  fi
+  if ! python3 -c 'from gi.repository import Gio, GLib'; then
+    __msg warning "The external desktop workload requires Python PyGObject."
+    return 1
+  fi
+  if ! __start_linux_training_ydotool; then
+    __msg warning "The external desktop workload requires a ydotoold socket at ${YDOTOOL_SOCKET:-${XDG_RUNTIME_DIR:-/tmp}/.ydotool_socket}."
+    return 1
+  fi
+
+  __check_owned_path "${_data}" || return 1
+  __fetch_linux_training_asset "${_script}" file \
+    https://raw.githubusercontent.com/ptr1337/kernel-autofdo/5669c4514eefbc8f0ccacb3392993b942611021c/workloads/desktop-workload-v1.1.1.sh ||
+    return 1
+  _checksum=$(sha256sum <"${_script}") || return 1
+  if [[ "${_checksum%% *}" != a8c32b9832447ec85fec7f72f3d280879e1e5320aa05ba910cf8befd35f9615c ]]; then
+    __msg warning "Unexpected checksum for ${_script}."
+    return 1
+  fi
+
+  chmod u+x -- "${_script}" || return 1
+  __msg info_green "Preparing external desktop workload data."
+  WORKDIR="${_data}" "${_script}" prepare-all
 }
 
 __linux_training() {
@@ -1272,6 +1361,19 @@ __linux_training() {
     if [[ -z "${WORKLOAD_BENCHMARK_DIR:-}" ]]; then
       local -x WORKLOAD_BENCHMARK_DIR="${_checkout}/benchmarks"
       __prepare_linux_training_benchmarks "${WORKLOAD_BENCHMARK_DIR}" || return
+    fi
+
+    if [[ -v WORKLOAD_DESKTOP_CMD ]]; then
+      local -x WORKLOAD_DESKTOP_CMD="${WORKLOAD_DESKTOP_CMD}"
+    elif [[ "${WORKLOAD_DESKTOP}" == 1 ]]; then
+      local _desktop_script="${_tmpdir}/kernel-autofdo/desktop-workload-v1.1.1.sh"
+      local _desktop_data="${_tmpdir}/kernel-autofdo/desktop-data"
+      if __prepare_linux_training_desktop "${_desktop_script}" "${_desktop_data}"; then
+        local -x WORKLOAD_DESKTOP_CMD="${_desktop_script}" WORKDIR="${_desktop_data}"
+      else
+        __stop_linux_training_ydotool || return
+        __msg warning "Using the bundled desktop workload."
+      fi
     fi
   fi
 
@@ -2393,18 +2495,12 @@ ${light}   Select an option below:"
       if [[ "${_choice%%|*}" == Linux ]]; then
         while :; do
           _choice=$(__fzf_menu "${_linux_menu}" '__preview_main {1}' "${_linux_header}" "${_linux_footer}" 'right:wrap:55%') || return $?
-          case "${_choice%%|*}" in
-            return | '')
-              break
-              ;;
-            linux-training)
-              _choice=$(__fzf_menu "${_training_menu}" '__preview_main {1} linux' "${_training_header}" "${_linux_footer}" 'right:wrap:55%') || return $?
-              [[ -n "${_choice}" && "${_choice%%|*}" != return ]] && break
-              ;;
-            *)
-              break
-              ;;
-          esac
+          if [[ "${_choice%%|*}" == linux-training ]]; then
+            _choice=$(__fzf_menu "${_training_menu}" '__preview_main {1} linux' "${_training_header}" "${_linux_footer}" 'right:wrap:55%') || return $?
+            [[ -n "${_choice}" && "${_choice%%|*}" != return ]] && break
+          else
+            break
+          fi
         done
         [[ -n "${_choice}" && "${_choice%%|*}" != return ]] || continue
       fi
