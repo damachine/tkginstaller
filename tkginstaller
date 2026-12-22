@@ -4,7 +4,7 @@
 # website: https://github.com/damachine/tkginstaller
 
 # TkG-Installer VERSION definition
-readonly pkgver="v0.61.9"
+readonly pkgver="v0.62.0"
 
 # Save the original working directory and arguments for the one-shot restart.
 readonly _start_dir="${PWD}"
@@ -517,7 +517,7 @@ __git_clone() {
       __msg info_green "${neon}${uline_on}CACHE${uline_off}:${reset} ${light}Selected source changed, replacing cached ${gray}${_package_name}${reset}${light} checkout...${reset}${break}"
     else
       local _head _fetched
-      __msg info_green "${neon}${uline_on}PROGRESS${uline_off}:${reset} ${light}Updating ${gray}${_package_name}${reset}${light}...${reset}${break}"
+      __msg info_green "${break}${neon}${uline_on}PROGRESS${uline_off}:${reset} ${light}Updating ${gray}${_package_name}${reset}${light}...${reset}${break}"
       # Use FETCH_HEAD so a failed update can be retried against the same branch.
       if git -C "${_checkout}" fetch --refmap='' origin "refs/heads/${_branch}"; then
         _head=$(git -C "${_checkout}" rev-parse HEAD) &&
@@ -1122,49 +1122,34 @@ __linux_install() {
 }
 
 __linux_training() {
-  local _user_answer _preset=default _workload=../cachyos-benchmarker/kernel-autofdo.sh
-  __msg info_green "${break}${neon}${uline_on}CHOICE${uline_off}:${reset} ${light}Which training workload do you want?${reset}${break}"
-  __msg plain " ${orange}${uline_on}0${uline_off}${reset} │ Linux-TkG             ${gray}Run default workload${reset}"
-  __msg plain " ${neon}1${reset} │ Linux-TkG + CachyOS   ${light}Run combined workloads${reset}"
-  __msg plain " ${orange}2${reset} │ CachyOS               ${gray}Run the CachyOS autofdo benchmarker${reset}"
-  __msg plain " ${red}9${reset} │ Cancel${break}"
+  local _user_answer="" _checkout="${_tmpdir}/linux-tkg-training"
+  local _recorder="${_checkout}/optimization/generate-profile.sh"
 
-  __msg info_green "${neon}${uline_on}NOTE${uline_off}:${reset} ${light}Option 1 enables desktop and gaming workloads by default.${reset}${break}"
-
-  __prompt_answer "[${orange}${uline_on}0${uline_off}${reset}/${neon}1${reset}/${orange}2${reset}/${red}9${reset}] (Enter = 0): " 0
-  if [[ "${_user_answer}" == 9 ]]; then
-    __msg info_green "${orange}Cancelled${reset}${break}"
-    __die 1 --quiet
-  elif [[ "${_user_answer}" == 2 ]]; then
-    if ((EUID == 0)); then
-      __msg error "Run Linux LLVM PGO Training as your normal user."
-      return 1
-    fi
-    __git_clone https://github.com/CachyOS/cachyos-benchmarker.git \
-      "${_tmpdir}/cachyos-benchmarker" master "CachyOS benchmarker" false || return
-  elif [[ "${_user_answer}" == 1 ]]; then
-    _preset=combined
+  if ((EUID == 0)); then
+    __msg error "Run Linux LLVM PGO Training as your normal user."
+    return 1
   fi
-
-  local _checkout="${_tmpdir}/linux-tkg-training"
   __git_clone "${_reposrc_damachine}" "${_checkout}" staging "Linux-TkG training" false || return
-  __cd_safe "${_checkout}" || return
-  if [[ "${_user_answer}" != 2 ]]; then
-    WORKLOAD_CACHE_DIR="${WORKLOAD_CACHE_DIR:-${_tmpdir}}" \
-      ./optimization/run-workload.sh --preset "${_preset}" --profile "$1"
+
+  if [[ "$1" == propeller && -n "${PROPELLER_CMD:-}" ]]; then
+    "${_recorder}" propeller
     return
   fi
 
-  if [[ ! -x ./optimization/generate-profile.sh || ! -x "${_workload}" ]]; then
-    __msg error "Check that ./optimization/generate-profile.sh and ${_workload} exist and are executable."
-    return 1
+  local _autofdo_dir="${KERNEL_AUTOFDO_DIR:-${_tmpdir}/kernel-autofdo-training}"
+  local -a _args=("$1")
+  if [[ -z "${KERNEL_AUTOFDO_DIR:-}" ]]; then
+    __git_clone https://github.com/ptr1337/kernel-autofdo.git \
+      "${_autofdo_dir}" master "kernel-autofdo" false || return
   fi
-  "${_workload}" --check || return
-  if [[ "$1" == autofdo ]]; then
-    AUTOFDO_NATIVE_CMD="${_workload}" ./optimization/generate-profile.sh autofdo
-  elif [[ "$1" == propeller ]]; then
-    PROPELLER_CMD="${_workload}" ./optimization/generate-profile.sh propeller
+  if [[ ! -e "${_autofdo_dir}/config.conf" && ! -L "${_autofdo_dir}/config.conf" ]]; then
+    KERNEL_AUTOFDO_DIR="${_autofdo_dir}" "${_checkout}/optimization/run-workload.sh" --prepare || return
   fi
+  if [[ "$1" == propeller ]]; then
+    _args+=(--preset)
+  fi
+  __prompt_answer "kernel-autofdo preset (Enter = balanced): " balanced
+  KERNEL_AUTOFDO_DIR="${_autofdo_dir}" "${_recorder}" "${_args[@]}" "${_user_answer}"
 }
 
 # Nvidia-all installation
@@ -2263,8 +2248,8 @@ ${light}   Select an option below:"
   local _linux_footer="  ${light}[Enter] select  [Ctrl+P] preview  [Esc] back${reset}"
   local _training_menu
   _training_menu=$(printf '%s\n' \
-    "training-autofdo|🚀 ${neon}AutoFDO      ${gray} Record an AutoFDO profile with the workload" \
-    "training-propeller|🚀 ${neon}Propeller    ${gray} Record Propeller profiles with the workload" \
+    "training-autofdo|🚀 ${neon}AutoFDO      ${gray} Record an AutoFDO profile with a kernel-autofdo preset" \
+    "training-propeller|🚀 ${neon}Propeller    ${gray} Record Propeller profiles with a kernel-autofdo preset" \
     "return|⏪ ${neon}Return")
   local _training_header="🐧 ${neon}${uline_on}TkG-Installer - Linux LLVM PGO Training${uline_off}${reset}"
 

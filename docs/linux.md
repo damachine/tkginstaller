@@ -42,13 +42,14 @@
 
 ### Linux LLVM PGO Training
 
-Open **Linux** → **Linux LLVM PGO Training**, select **AutoFDO** or **Propeller**, then choose the workload.
+Open **Linux** → **Linux LLVM PGO Training**, then select **AutoFDO** or **Propeller**.
 
-- **Linux-TkG (0, default)** selects the Linux-TkG default preset. It prepares a shallow checkout of the upstream tag matching the running kernel in `/tmp/linux-training-<tag>` for the LLVM kernel build workload.
-- **Linux-TkG + CachyOS benchmarks (1)** selects the Linux-TkG combined preset. The workload prepares the CachyOS inputs and enables desktop and gaming by default. It reuses existing downloads under `~/.tkginstaller/.cache`. See the [Linux-TkG optimization guide](https://github.com/damachine/linux-tkg/tree/staging/optimization#bundled-training-workload) for prerequisites and overrides.
-- **CachyOS (2)** clones or updates `~/.tkginstaller/.cache/cachyos-benchmarker` and runs `kernel-autofdo.sh --check` before recording. If the check reports a missing command, install the package that provides it on Arch or Gentoo, then retry. The full workload also needs kernel build tools, benchmarker dependencies and disk space under `~/profiling`. See the [CachyOS workload guide](https://github.com/CachyOS/cachyos-benchmarker#kernel-autofdo-training) and [benchmarker package dependencies](https://packages.cachyos.org/package/cachyos/x86_64/cachyos-benchmarker).
+Both modes use an upstream [kernel-autofdo preset](https://github.com/ptr1337/kernel-autofdo#presets-both-modes), with `balanced` as the default. The installer uses `KERNEL_AUTOFDO_DIR` if set or manages a checkout in `~/.tkginstaller/.cache/kernel-autofdo-training`. For a fresh checkout, it prepares `config.conf` with the booted kernel's `vmlinux` and the LLVM toolchain selected in your shell on Arch or Gentoo. Prepare the selected preset's dependencies and data using the upstream guide.
 
-All three choices use Linux-TkG's profile recorder. It saves profiles under `~/.config/frogminer/` by default and logs to `logs/profile-training.log.txt` in the `linux-tkg-training` checkout. See the [Linux-TkG optimization guide](https://github.com/damachine/linux-tkg/tree/staging/optimization) for the training kernel and recorder requirements.
+- **AutoFDO** records, analyzes and merges the preset's profiles on the AutoFDO training kernel.
+- **Propeller** runs the same preset in a single recording on the Propeller training kernel. Set `VMLINUX` if the matching image is outside the kernel headers directory. To use a custom workload, set `PROPELLER_CMD` to an executable command before starting the installer. Use a wrapper script for shell syntax or arguments containing spaces.
+
+Both modes call Linux-TkG's `optimization/generate-profile.sh`. Profiles and metadata go to `~/.config/frogminer/` by default, or to `PROFILE_DIR`. The workflow log goes to `logs/profile-training.log.txt` in the `linux-tkg-training` checkout, or to `PROFILE_LOG`. The profiling tools are optional for regular installations. See the [Linux-TkG optimization guide](https://github.com/damachine/linux-tkg/tree/staging/optimization) for the build and boot sequence.
 
 ---
 
