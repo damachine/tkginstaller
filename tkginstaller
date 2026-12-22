@@ -4,7 +4,7 @@
 # website: https://github.com/damachine/tkginstaller
 
 # TkG-Installer VERSION definition
-readonly pkgver="v0.61.5"
+readonly pkgver="v0.61.6"
 
 # Save the original working directory and arguments for the one-shot restart.
 readonly _start_dir="${PWD}"
@@ -1152,8 +1152,19 @@ __linux_training() {
   fi
 
   local _user_answer _workload=./optimization/run-workload.sh
-  __prompt_answer "${break}Training workload [0 = Linux-TkG (default), 1 = Linux-TkG + CachyOS benchmarks, 2 = CachyOS]: " 0
-  if [[ "${_user_answer}" == 1 ]]; then
+  __msg info_green "${break}${neon}${uline_on}CHOICE${uline_off}:${reset} ${light}Which training workload do you want?${reset}${break}"
+  __msg plain " ${orange}${uline_on}0${uline_off}${reset} │ Linux-TkG             ${gray}Run the bundled workload${reset}"
+  __msg plain " ${neon}1${reset} │ Linux-TkG + CachyOS   ${light}Add local benchmarks${reset}"
+  __msg plain " ${orange}2${reset} │ CachyOS               ${gray}Run the CachyOS benchmarker${reset}"
+  __msg plain " ${red}9${reset} │ Cancel${break}"
+
+  __msg info_green "${neon}${uline_on}NOTE${uline_off}:${reset} ${light}Option 1 enables desktop and gaming workloads by default.${reset}${break}"
+
+  __prompt_answer "[${orange}${uline_on}0${uline_off}${reset}/${neon}1${reset}/${orange}2${reset}/${red}9${reset}] (Enter = 0): " 0
+  if [[ "${_user_answer}" == 9 ]]; then
+    __msg info_green "${orange}Cancelled${reset}${break}"
+    __die 1 --quiet
+  elif [[ "${_user_answer}" == 1 ]]; then
     local -x WORKLOAD_BENCHMARK_DIR="${WORKLOAD_BENCHMARK_DIR:-${HOME}/profiling}"
     local -x WORKLOAD_DESKTOP="${WORKLOAD_DESKTOP:-1}" WORKLOAD_GAMING="${WORKLOAD_GAMING:-1}"
   elif [[ "${_user_answer}" == 2 ]]; then
