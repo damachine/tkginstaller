@@ -4,7 +4,7 @@
 # website: https://github.com/damachine/tkginstaller
 
 # TkG-Installer VERSION definition
-readonly pkgver="v0.62.1"
+readonly pkgver="v0.62.2"
 
 # Save the original working directory and arguments for the one-shot restart.
 readonly _start_dir="${PWD}"
@@ -1163,6 +1163,15 @@ __linux_training() {
   if [[ ! -e "${_autofdo_dir}/config.conf" && ! -L "${_autofdo_dir}/config.conf" ]]; then
     KERNEL_AUTOFDO_DIR="${_autofdo_dir}" "${_checkout}/optimization/run-workload.sh" --prepare || return
   fi
+  local _autofdo_config="${_autofdo_dir}/config.conf"
+  if [[ -f "${_autofdo_config}" && ! -L "${_autofdo_config}" ]]; then
+    if ! grep -Eq '^[[:space:]]*(readonly[[:space:]]+)?KERNEL_ROOT=' "${_autofdo_config}"; then
+      printf 'KERNEL_ROOT=%q\n' "${_tmpdir}" >>"${_autofdo_config}" || return
+    fi
+    if ! grep -Eq '^[[:space:]]*(readonly[[:space:]]+)?KERNEL_VARIANT=' "${_autofdo_config}"; then
+      printf 'KERNEL_VARIANT=%q\n' "linux-tkg-training" >>"${_autofdo_config}" || return
+    fi
+  fi
   if [[ "$1" == propeller ]]; then
     _args+=(--preset)
   fi
@@ -1173,10 +1182,19 @@ __linux_training() {
   _preset_weights=$("${_autofdo_dir}/autofdo.sh" _preset_weights "${_training_preset}") || return
   local _preset_name _weight_kernel _weight_llvm _weight_schbench _weight_desktop _weight_gaming
   read -r _preset_name _weight_kernel _weight_llvm _weight_schbench _weight_desktop _weight_gaming <<<"${_preset_weights}"
-  if [[ "${_preset_name}" != "${_training_preset}" || ! "${_weight_desktop}" =~ ^[0-9]+$ ||
+  if [[ "${_preset_name}" != "${_training_preset}" || ! "${_weight_llvm}" =~ ^[0-9]+$ ||
+    ! "${_weight_desktop}" =~ ^[0-9]+$ ||
     ! "${_weight_gaming}" =~ ^[0-9]+$ ]]; then
     __msg error "Unexpected hC-AutoFDO preset weights: ${_preset_weights}"
     return 1
+  fi
+  if ((10#${_weight_llvm} > 0)) &&
+    [[ -f "${_autofdo_config}" && ! -L "${_autofdo_config}" ]] &&
+    ! grep -Eq '^[[:space:]]*(readonly[[:space:]]+)?TC_BUILD_DIR=' "${_autofdo_config}"; then
+    local _tcbuild_dir="${_tmpdir}/tc-build-training"
+    __git_clone https://github.com/ClangBuiltLinux/tc-build.git \
+      "${_tcbuild_dir}" main "tc-build" false || return
+    printf 'TC_BUILD_DIR=%q\n' "${_tcbuild_dir}" >>"${_autofdo_config}" || return
   fi
   if ((10#${_weight_desktop} > 0)); then
     __msg info_green "Checking and preparing the desktop workload dataset if needed...${break}"
