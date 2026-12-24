@@ -40,11 +40,11 @@
 
 ---
 
-### Linux LLVM PGO Training
+### Linux PGO Training
 
-Open **Linux** → **Linux LLVM PGO Training**, then select **AutoFDO** or **Propeller**.
+Open **Linux** → **Linux PGO Training**, then select **AutoFDO** or **Propeller**.
 
-Both modes use an upstream [kernel-autofdo preset](https://github.com/ptr1337/kernel-autofdo#presets-both-modes), with `balanced` as the default. The installer uses `KERNEL_AUTOFDO_DIR` if set or manages a checkout in `~/.tkginstaller/.cache/kernel-autofdo-training`. For a fresh checkout, it prepares `config.conf` with the booted kernel's `vmlinux` and the LLVM toolchain selected in your shell on Arch or Gentoo. Prepare the selected preset's dependencies and data using the upstream guide.
+Both modes use an upstream [hC-AutoFDO preset](https://github.com/hellsgod/hC-autofdo#presets-both-modes), with `balanced` as the default. The installer uses `KERNEL_AUTOFDO_DIR` if set or manages a checkout in `~/.tkginstaller/.cache/kernel-autofdo-training`. For a fresh checkout, it prepares `config.conf` with the booted kernel's `vmlinux` and the LLVM toolchain selected in your shell on Arch or Gentoo. It checks and prepares the desktop dataset through hC-AutoFDO when the selected preset includes desktop. Prepare any remaining preset-specific dependencies using the upstream guide.
 
 - **AutoFDO** records, analyzes and merges the preset's profiles on the AutoFDO training kernel.
 - **Propeller** runs the same preset in a single recording on the Propeller training kernel. Set `VMLINUX` if the matching image is outside the kernel headers directory. To use a custom workload, set `PROPELLER_CMD` to an executable command before starting the installer. Use a wrapper script for shell syntax or arguments containing spaces.

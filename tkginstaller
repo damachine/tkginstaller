@@ -4,7 +4,7 @@
 # website: https://github.com/damachine/tkginstaller
 
 # TkG-Installer VERSION definition
-readonly pkgver="v0.62.0"
+readonly pkgver="v0.62.1"
 
 # Save the original working directory and arguments for the one-shot restart.
 readonly _start_dir="${PWD}"
@@ -542,7 +542,7 @@ __git_clone() {
       __msg warning "Fetch failed, trying a fresh clone..."
     fi
   elif [[ -n "${_package_name}" ]]; then
-    __msg info_green "${neon}${uline_on}PROGRESS${uline_off}:${reset} ${light}Cloning ${gray}${_package_name}${reset}${light}...${reset}${break}"
+    __msg info_green "${break}${neon}${uline_on}PROGRESS${uline_off}:${reset} ${light}Cloning ${gray}${_package_name}${reset}${light}...${reset}${break}"
   fi
 
   local _patch
@@ -1126,8 +1126,26 @@ __linux_training() {
   local _recorder="${_checkout}/optimization/generate-profile.sh"
 
   if ((EUID == 0)); then
-    __msg error "Run Linux LLVM PGO Training as your normal user."
+    __msg error "Run Linux PGO Training as your normal user."
     return 1
+  fi
+  if [[ "$1" == autofdo || "$1" == propeller ]]; then
+    local _kernel_config
+    _kernel_config="/lib/modules/$(uname -r)/build/.config"
+    if [[ -r "${_kernel_config}" ]]; then
+      if ! grep -qx 'CONFIG_AUTOFDO_CLANG=y' "${_kernel_config}"; then
+        __msg error "The running kernel was not built with CONFIG_AUTOFDO_CLANG=y."
+        return 1
+      fi
+      if [[ "$1" == autofdo ]] && grep -qx 'CONFIG_PROPELLER_CLANG=y' "${_kernel_config}"; then
+        __msg error "Boot the AutoFDO training kernel before the Propeller stage."
+        return 1
+      fi
+      if [[ "$1" == propeller ]] && ! grep -qx 'CONFIG_PROPELLER_CLANG=y' "${_kernel_config}"; then
+        __msg error "Boot the Propeller training kernel with CONFIG_PROPELLER_CLANG=y."
+        return 1
+      fi
+    fi
   fi
   __git_clone "${_reposrc_damachine}" "${_checkout}" staging "Linux-TkG training" false || return
 
@@ -1139,8 +1157,8 @@ __linux_training() {
   local _autofdo_dir="${KERNEL_AUTOFDO_DIR:-${_tmpdir}/kernel-autofdo-training}"
   local -a _args=("$1")
   if [[ -z "${KERNEL_AUTOFDO_DIR:-}" ]]; then
-    __git_clone https://github.com/ptr1337/kernel-autofdo.git \
-      "${_autofdo_dir}" master "kernel-autofdo" false || return
+    __git_clone https://github.com/hellsgod/hC-autofdo.git \
+      "${_autofdo_dir}" master "hC-AutoFDO" false || return
   fi
   if [[ ! -e "${_autofdo_dir}/config.conf" && ! -L "${_autofdo_dir}/config.conf" ]]; then
     KERNEL_AUTOFDO_DIR="${_autofdo_dir}" "${_checkout}/optimization/run-workload.sh" --prepare || return
@@ -1148,8 +1166,23 @@ __linux_training() {
   if [[ "$1" == propeller ]]; then
     _args+=(--preset)
   fi
-  __prompt_answer "kernel-autofdo preset (Enter = balanced): " balanced
-  KERNEL_AUTOFDO_DIR="${_autofdo_dir}" "${_recorder}" "${_args[@]}" "${_user_answer}"
+  __msg info_green "${break}${neon}${uline_on}PROGRESS${uline_off}:${reset} ${light}hC-AutoFDO presets:${reset}${break}${gray}  balanced (everyday)${break}  interactive (desktop)${break}  gaming${break}  development (builds)${break}  development-release (1 recording, 2 profiles)${reset}${break}"
+  __prompt_answer "hC-AutoFDO preset (Enter = balanced): " balanced
+  local _training_preset="${_user_answer}"
+  local _preset_weights
+  _preset_weights=$("${_autofdo_dir}/autofdo.sh" _preset_weights "${_training_preset}") || return
+  local _preset_name _weight_kernel _weight_llvm _weight_schbench _weight_desktop _weight_gaming
+  read -r _preset_name _weight_kernel _weight_llvm _weight_schbench _weight_desktop _weight_gaming <<<"${_preset_weights}"
+  if [[ "${_preset_name}" != "${_training_preset}" || ! "${_weight_desktop}" =~ ^[0-9]+$ ||
+    ! "${_weight_gaming}" =~ ^[0-9]+$ ]]; then
+    __msg error "Unexpected hC-AutoFDO preset weights: ${_preset_weights}"
+    return 1
+  fi
+  if ((10#${_weight_desktop} > 0)); then
+    __msg info_green "Checking and preparing the desktop workload dataset if needed...${break}"
+    "${_autofdo_dir}/autofdo.sh" prepare-desktop --preset "${_training_preset}" || return
+  fi
+  KERNEL_AUTOFDO_DIR="${_autofdo_dir}" "${_recorder}" "${_args[@]}" "${_training_preset}"
 }
 
 # Nvidia-all installation
@@ -2242,16 +2275,16 @@ ${light}   Select an option below:"
   _linux_menu=$(printf '%s\n' \
     "Linux|🐧 ${neon}Linux                  ${gray} Linux custom kernels for better desktop and gaming experience" \
     "linux-nvidia|🐧 ${neon}Linux + Nvidia         ${gray} Combined kernel and driver installation (kmod, damachine fork)" \
-    "linux-training|🚀 ${neon}Linux LLVM PGO Training${gray} Record AutoFDO or Propeller profiles for the running kernel" \
+    "linux-training|🚀 ${neon}Linux PGO Training     ${gray} via hC-AutoFDO — AutoFDO or Propeller" \
     "return|⏪ ${neon}Return")
   local _linux_header="🐧 ${neon}${uline_on}TkG-Installer - Linux${uline_off}${reset}"
   local _linux_footer="  ${light}[Enter] select  [Ctrl+P] preview  [Esc] back${reset}"
   local _training_menu
   _training_menu=$(printf '%s\n' \
-    "training-autofdo|🚀 ${neon}AutoFDO      ${gray} Record an AutoFDO profile with a kernel-autofdo preset" \
-    "training-propeller|🚀 ${neon}Propeller    ${gray} Record Propeller profiles with a kernel-autofdo preset" \
+    "training-autofdo|🚀 ${neon}AutoFDO      ${gray} Record an AutoFDO profile with an hC-AutoFDO preset" \
+    "training-propeller|🚀 ${neon}Propeller    ${gray} Record Propeller profiles with an hC-AutoFDO preset" \
     "return|⏪ ${neon}Return")
-  local _training_header="🐧 ${neon}${uline_on}TkG-Installer - Linux LLVM PGO Training${uline_off}${reset}"
+  local _training_header="🐧 ${neon}${uline_on}TkG-Installer - Linux PGO Training${uline_off}${reset}"
 
   _user_choice=$(
     export -f __preview_main __preview_markdown
